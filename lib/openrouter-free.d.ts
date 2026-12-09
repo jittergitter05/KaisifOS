@@ -1,0 +1,66 @@
+export interface OpenRouterFreeModelInfo {
+  id: string;
+  name: string;
+  contextLength: number;
+  supportsJsonFormat: boolean;
+  rank: number;
+}
+
+export interface OpenRouterFreeCallResult<T = Record<string, unknown>> {
+  ok: boolean;
+  status: string;
+  data?: T;
+  modelUsed?: string;
+  engineLabel?: string;
+  triedModels: string[];
+  catalogueCount: number;
+  catalogueSource?: string;
+  latencyMs?: number;
+  totalMs?: number;
+  error?: string;
+}
+
+export interface OpenRouterFreePoolSnapshot {
+  configured: boolean;
+  authBlocked: boolean;
+  catalogueSource: string;
+  cachedFreeModelCount: number;
+  topModels: string[];
+  coolingDown: Array<{ id: string; reason: string; retryInSec: number }>;
+}
+
+export interface OpenRouterLiveProbeResult {
+  ok: boolean;
+  configured: boolean;
+  catalogueSource: string;
+  freeModelCount: number;
+  sampleModels: string[];
+  modelUsed?: string | null;
+  latencyMs?: number;
+  triedModels?: string[];
+  error?: string | null;
+}
+
+export declare const SEED_FREE_OPENROUTER_MODELS: string[];
+export declare function resetOpenRouterFreeState(): void;
+export declare function isStrictlyFreeOpenRouterModel(entry: unknown): boolean;
+export declare function getLiveOpenRouterFreeModels(options?: {
+  forceRefresh?: boolean;
+  apiKey?: string;
+}): Promise<{
+  models: OpenRouterFreeModelInfo[];
+  source: string;
+  fetchedAt: number;
+}>;
+export declare function getOpenRouterFreePoolSnapshot(): OpenRouterFreePoolSnapshot;
+export declare function callOpenRouterFreeJson<T = Record<string, unknown>>(params: {
+  prompt: string;
+  systemInstruction?: string;
+  apiKey?: string;
+  maxAttempts?: number;
+  timeoutMs?: number;
+  temperature?: number;
+  appTitle?: string;
+  validate?: (data: T) => boolean;
+}): Promise<OpenRouterFreeCallResult<T>>;
+export declare function probeOpenRouterFreePool(): Promise<OpenRouterLiveProbeResult>;

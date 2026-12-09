@@ -92,6 +92,7 @@ export interface CandidateProfile {
   target_cities: string[];
   open_to_relocation: boolean;
   enable_internshala?: boolean;
+  enable_third_party_feeds?: boolean;
   relocation_preference: {
     willing: boolean;
     requirements: string[];

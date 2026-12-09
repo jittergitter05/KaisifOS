@@ -1023,8 +1023,60 @@ export async function getAllSheetRows(): Promise<{
           richRecords,
         };
       }
-      // If Neon DB is freshly created with 0 rows, seed it from local store if available
+      // If Neon DB is freshly created with 0 rows, try Cloud Sheets migration FIRST before local seed
       if (Array.isArray(neonJobs)) {
+        if (isCloudSheetsConfigured()) {
+          const migrated = await migrateCloudSheetsToNeon().catch(() => null);
+          if (migrated && migrated.imported > 0) {
+            const refreshed = await getNeonPipelineJobs({ includeRetryPending: true });
+            if (Array.isArray(refreshed) && refreshed.length > 0) {
+              const richRecords: StoredJobRecord[] = refreshed.map((j) => ({
+                date: j.date,
+                id: j.id,
+                canonicalKey: j.canonicalKey,
+                title: j.title,
+                company: j.company,
+                location: j.location,
+                salary: j.salary,
+                score: j.score,
+                reasons: j.reasons,
+                gap: j.gap,
+                url: j.url,
+                dm: j.dm,
+                emailDraft: j.emailDraft,
+                resumeAngle: j.resumeAngle,
+                status: j.status,
+                evaluationStatus: j.evaluationStatus,
+                needsLlmRetry: j.needsLlmRetry,
+                sourcesSeen: j.sourcesSeen,
+                appliedAt: j.appliedAt,
+                lastFollowUpAt: j.lastFollowUpAt,
+                followUpCount: j.followUpCount,
+                lastReplySummary: j.lastReplySummary,
+                lastReplyClassification: j.lastReplyClassification,
+              }));
+              const dataRows = richRecords.map((item) => [
+                item.date || new Date().toISOString().split('T')[0],
+                String(item.id || ''),
+                String(item.title || ''),
+                String(item.company || ''),
+                String(item.score ?? 0),
+                String(item.reasons || ''),
+                String(item.gap || ''),
+                String(item.url || ''),
+                String(item.dm || ''),
+                String(item.resumeAngle || ''),
+                String(item.status || 'NEW'),
+              ]);
+              return {
+                rows: [CANONICAL_SHEET1_HEADERS, ...dataRows],
+                mode: 'neon-postgres',
+                richRecords,
+              };
+            }
+          }
+        }
+
         const localSeed = readLocalJobRecords();
         if (localSeed.length > 0) {
           for (const rec of localSeed.slice(0, 50)) {
@@ -1123,12 +1175,28 @@ export async function getPublicStats() {
       if (['INTERVIEW', 'OFFER'].includes(status)) offersAndInterviews++;
     }
 
+    // Filter public recent_matches to deduplicated, high-signal (>=75), non-rejected, non-senior roles
+    const seenPublicKeys = new Set<string>();
+    const seniorNoiseRegex = /\b(senior|sr\.?|director|vp|vice president|principal|staff|head of|chief)\b/i;
     const sortedRecent = [...dataRows]
       .sort((a, b) => {
         const tA = parseIsoDateTimestamp(a[0]) || 0;
         const tB = parseIsoDateTimestamp(b[0]) || 0;
         if (tB !== tA) return tB - tA;
         return parseInt(b[4] || '0', 10) - parseInt(a[4] || '0', 10);
+      })
+      .filter((r) => {
+        const score = parseInt(r[4] || '0', 10);
+        const status = String(r[10] || 'NEW').toUpperCase();
+        const title = String(r[2] || '').trim();
+        const company = String(r[3] || '').trim();
+        if (score < 75) return false;
+        if (['REJECTED', 'ARCHIVED', 'EXPIRED'].includes(status)) return false;
+        if (seniorNoiseRegex.test(title)) return false;
+        const dedupKey = buildCanonicalJobKey(company, title);
+        if (seenPublicKeys.has(dedupKey)) return false;
+        seenPublicKeys.add(dedupKey);
+        return true;
       })
       .slice(0, 5);
 
@@ -1181,3 +1249,134 @@ export async function getPublicStats() {
     };
   }
 }
+
+export interface SheetsToNeonMigrationResult {
+  ok: boolean;
+  totalSheetRows: number;
+  imported: number;
+  skipped: number;
+  totalInNeon: number;
+  error?: string;
+}
+
+/**
+ * Idempotently imports historical job records & application statuses from Google Sheets (`Sheet1!A:K`)
+ * into Neon Postgres (`kaisifos_jobs`), deduplicating by canonical key and preserving APPLIED/INTERVIEW/OFFER stages.
+ */
+export async function migrateCloudSheetsToNeon(): Promise<SheetsToNeonMigrationResult> {
+  if (!isNeonPostgresConfigured()) {
+    return {
+      ok: false,
+      totalSheetRows: 0,
+      imported: 0,
+      skipped: 0,
+      totalInNeon: 0,
+      error: 'DATABASE_URL (Neon Postgres) is not configured.',
+    };
+  }
+  if (!isCloudSheetsConfigured()) {
+    return {
+      ok: false,
+      totalSheetRows: 0,
+      imported: 0,
+      skipped: 0,
+      totalInNeon: 0,
+      error: 'Google Sheets credentials (GOOGLE_SHEET_ID + GOOGLE_SERVICE_KEY_BASE64) are not configured.',
+    };
+  }
+
+  try {
+    const auth = await getAuth();
+    const sheets = google.sheets('v4');
+    const spreadsheetId = process.env.GOOGLE_SHEET_ID!;
+    await ensureCloudSheetStructure(sheets, auth, spreadsheetId);
+
+    const response = await sheets.spreadsheets.values.get({
+      auth,
+      spreadsheetId,
+      range: 'Sheet1!A:K',
+    });
+
+    const rows = (response.data.values || []).slice(1).filter((r) => r && (r[2] || r[1]));
+    let imported = 0;
+    let skipped = 0;
+
+    for (const row of rows) {
+      const dateStr = sanitizePlainField(row[0], 20);
+      const id = sanitizePlainField(row[1], 120) || `sheet_${imported + skipped + 1}`;
+      const title = sanitizePlainField(row[2], 200);
+      const company = sanitizePlainField(row[3], 160) || 'Unknown';
+      const score = Math.max(0, Math.min(100, Math.round(Number(row[4]) || 0)));
+      const reasons = sanitizePlainField(row[5], 1000);
+      const gap = sanitizePlainField(row[6], 500);
+      const url = sanitizePlainField(row[7], 500);
+      const dm = sanitizePlainField(row[8], 1500);
+      const resumeAngle = sanitizePlainField(row[9], 500);
+      const status = (sanitizePlainField(row[10], 40) || 'NEW').toUpperCase();
+
+      if (!title) {
+        skipped += 1;
+        continue;
+      }
+
+      const isActiveStage = ['APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER', 'SHORTLISTED'].includes(status);
+      // Skip low-score junk NEW rows (< 50), while preserving every real applied/interview/offer/shortlisted application
+      if (!isActiveStage && score > 0 && score < 50 && status === 'NEW') {
+        skipped += 1;
+        continue;
+      }
+
+      const canonicalKey = buildCanonicalJobKey(company, title);
+      const res = await upsertNeonCanonicalJob({
+        id,
+        canonicalKey,
+        title,
+        company,
+        location: 'Hyderabad / Remote',
+        salary: '',
+        url,
+        source: 'Google Sheets Import',
+        sourcesSeen: [{ source: 'Google Sheets Import', url, id }],
+        score,
+        evaluationStatus: score > 0 ? 'LLM_SCORED' : 'DETERMINISTIC_ONLY',
+        needsLlmRetry: false,
+        pipelineStage: status,
+        reasons,
+        gap,
+        dmDraft: dm,
+        resumeAngle,
+      });
+
+      if (res.ok) {
+        imported += 1;
+        if (['APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER'].includes(status) && dateStr) {
+          await updateNeonJobFields(
+            { id, canonicalKey },
+            { status }
+          ).catch(() => {});
+        }
+      } else {
+        skipped += 1;
+      }
+    }
+
+    const totalNeon = await getNeonPipelineJobs({ includeRetryPending: true });
+    return {
+      ok: true,
+      totalSheetRows: rows.length,
+      imported,
+      skipped,
+      totalInNeon: Array.isArray(totalNeon) ? totalNeon.length : imported,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      totalSheetRows: 0,
+      imported: 0,
+      skipped: 0,
+      totalInNeon: 0,
+      error: (err as Error).message,
+    };
+  }
+}
+

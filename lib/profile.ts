@@ -113,6 +113,10 @@ export function normalizeCandidateProfile(
       typeof parsed.enable_internshala === 'boolean'
         ? parsed.enable_internshala
         : Boolean(base.enable_internshala),
+    enable_third_party_feeds:
+      typeof parsed.enable_third_party_feeds === 'boolean'
+        ? parsed.enable_third_party_feeds
+        : Boolean(base.enable_third_party_feeds),
     relocation_preference: {
       willing:
         typeof rawReloc?.willing === 'boolean'

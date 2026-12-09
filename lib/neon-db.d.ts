@@ -144,3 +144,32 @@ export function readNeonCandidateProfile(): Promise<Partial<CandidateProfile> | 
 export function writeNeonCandidateProfile(profile: CandidateProfile): Promise<boolean>;
 export function recordNeonScoutRun(telemetry: NeonScoutRunTelemetry): Promise<boolean>;
 export function getNeonTelemetrySummary(): Promise<NeonTelemetrySummary | null>;
+
+export interface NeonCareerSource {
+  id: string;
+  company_name: string;
+  career_url: string;
+  adapter_type: string;
+  adapter_config: Record<string, unknown>;
+  category_tag: string;
+  enabled: boolean;
+  last_checked_at: string | null;
+  last_status: string;
+  last_job_count: number;
+  last_error: string;
+}
+
+export function listNeonCareerSources(): Promise<NeonCareerSource[] | null>;
+export function upsertNeonCareerSource(source: Partial<NeonCareerSource> & { id: string; company_name: string; career_url: string }): Promise<boolean>;
+export function updateNeonCareerSourceHealth(
+  id: string,
+  health: {
+    status: string;
+    jobCount: number;
+    error?: string;
+    adapterType?: string;
+    adapterConfig?: Record<string, unknown>;
+  }
+): Promise<boolean>;
+export function deleteNeonCareerSource(id: string): Promise<boolean>;
+

@@ -2,7 +2,6 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   buildPrompt,
   stripHtmlTags,
-  scoreJobWithGemini,
   deriveDynamicSearchParams,
   scoreJobDeterministic,
 } from '../scripts/scout.js';
@@ -175,29 +174,119 @@ Skills: SQL, Python, GTM Strategy`;
     expect(res.parsed.experience_level).toBe('Mid-Level (5 yrs)');
   });
 
-  describe('scoreJobWithGemini', () => {
-    it('returns a score of 0 when JSON is malformed/hallucinated', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          candidates: [{ content: { parts: [{ text: '```json\n{"score": 90, "match_reasons": []}\n```' }] } }],
-        }),
+  describe('OpenRouter Free-Only Dynamic Catalogue Engine', () => {
+    it('strictly accepts $0/:free/openrouter/free models and rejects every paid model', async () => {
+      const { isStrictlyFreeOpenRouterModel } = await import('../lib/openrouter-free.js');
+
+      expect(
+        isStrictlyFreeOpenRouterModel({
+          id: 'meta-llama/llama-3.3-70b-instruct:free',
+          pricing: { prompt: '0', completion: '0' },
+        })
+      ).toBe(true);
+
+      expect(
+        isStrictlyFreeOpenRouterModel({
+          id: 'openrouter/free',
+          pricing: { prompt: '0', completion: '0' },
+        })
+      ).toBe(true);
+
+      expect(
+        isStrictlyFreeOpenRouterModel({
+          id: 'vendor/custom-zero-cost',
+          pricing: { prompt: '0', completion: '0' },
+        })
+      ).toBe(true);
+
+      // Paid models MUST be rejected even if named misleadingly
+      expect(
+        isStrictlyFreeOpenRouterModel({
+          id: 'openai/gpt-4o',
+          pricing: { prompt: '0.0000025', completion: '0.00001' },
+        })
+      ).toBe(false);
+
+      expect(
+        isStrictlyFreeOpenRouterModel({
+          id: 'anthropic/claude-3.5-sonnet:free',
+          pricing: { prompt: '0.000003', completion: '0.000015' },
+        })
+      ).toBe(false);
+
+      expect(isStrictlyFreeOpenRouterModel({ id: 'mystery/no-pricing' })).toBe(false);
+    });
+
+    it('fetches live catalogue, strips paid models, and rotates automatically across free models on 429/invalid JSON', async () => {
+      const { callOpenRouterFreeJson, resetOpenRouterFreeState } = await import(
+        '../lib/openrouter-free.js'
+      );
+      resetOpenRouterFreeState();
+
+      const attemptedModels = [];
+      const prevFetch = global.fetch;
+      global.fetch = vi.fn().mockImplementation(async (url, init) => {
+        if (String(url).includes('/api/v1/models')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                {
+                  id: 'openai/gpt-4o',
+                  pricing: { prompt: '0.0000025', completion: '0.00001' },
+                  context_length: 128000,
+                },
+                {
+                  id: 'alpha/model-a:free',
+                  pricing: { prompt: '0', completion: '0' },
+                  context_length: 128000,
+                },
+                {
+                  id: 'beta/model-b:free',
+                  pricing: { prompt: '0', completion: '0' },
+                  context_length: 65536,
+                },
+              ],
+            }),
+          };
+        }
+
+        const body = JSON.parse(init.body);
+        attemptedModels.push(body.model);
+        if (body.model === 'alpha/model-a:free') {
+          return { ok: false, status: 429, text: async () => 'Rate limited' };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [
+              {
+                message: {
+                  content: '```json\n{"score": 91, "gap": "None"}\n```',
+                },
+              },
+            ],
+          }),
+        };
       });
 
-      const res = await scoreJobWithGemini({}, validProfile, 'dummy_key');
-      expect(res.score).toBe(0);
-    }, 20000);
+      try {
+        const res = await callOpenRouterFreeJson({
+          prompt: 'Score role',
+          apiKey: 'sk-or-test',
+          maxAttempts: 4,
+          validate: (d) => typeof d.score === 'number' && d.score >= 0 && d.score <= 100,
+        });
 
-    it('handles out of bounds scores', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          candidates: [{ content: { parts: [{ text: '{"score": 150}' }] } }],
-        }),
-      });
-
-      const res = await scoreJobWithGemini({}, validProfile, 'dummy_key');
-      expect(res.score).toBe(0);
+        expect(res.ok).toBe(true);
+        expect(res.data).toEqual({ score: 91, gap: 'None' });
+        expect(res.modelUsed).toBe('beta/model-b:free');
+        expect(attemptedModels).toEqual(['alpha/model-a:free', 'beta/model-b:free']);
+        expect(attemptedModels).not.toContain('openai/gpt-4o');
+      } finally {
+        resetOpenRouterFreeState();
+        global.fetch = prevFetch;
+      }
     });
   });
 
@@ -261,19 +350,13 @@ Skills: SQL, Python, GTM Strategy`;
 
     it('parseResumeInput rejects blank/scanned PDFs instead of falling back to current profile', async () => {
       const { parseResumeInput } = await import('../lib/resume-parser');
-      const prevKey = process.env.GEMINI_API_KEY;
-      delete process.env.GEMINI_API_KEY;
-      try {
-        await expect(
-          parseResumeInput({
-            sourceChannel: 'pdf_upload',
-            pdfBuffer: Buffer.from('%PDF-1.4\n%blank-image-only\n%%EOF', 'latin1'),
-            currentProfile: FORK_PROFILE_TEMPLATES.pm_growth,
-          })
-        ).rejects.toThrow(/Could not extract selectable text/i);
-      } finally {
-        if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
-      }
+      await expect(
+        parseResumeInput({
+          sourceChannel: 'pdf_upload',
+          pdfBuffer: Buffer.from('%PDF-1.4\n%blank-image-only\n%%EOF', 'latin1'),
+          currentProfile: FORK_PROFILE_TEMPLATES.pm_growth,
+        })
+      ).rejects.toThrow(/Could not extract selectable text/i);
     });
 
     it('normalizes hourly, monthly, full-INR, EUR, and GBP salaries cleanly in evaluateSalaryFloorSignal', async () => {
@@ -383,15 +466,29 @@ Skills: SQL, Python, GTM Strategy`;
       }
     });
 
-    it('scoreJobWithOpenRouter cascades across all 3 :free models on upstream failure', async () => {
+    it('scoreJobWithOpenRouter cascades across dynamic free catalogue models on upstream failure', async () => {
       const { scoreJobWithOpenRouter } = await import('../scripts/scout.js');
+      const { resetOpenRouterFreeState } = await import('../lib/openrouter-free.js');
+      resetOpenRouterFreeState();
       const modelsAttempted = [];
+      const prevFetch = global.fetch;
 
-      global.fetch = vi.fn().mockImplementation(async (_url, init) => {
+      global.fetch = vi.fn().mockImplementation(async (url, init) => {
+        if (String(url).includes('/api/v1/models')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                { id: 'meta-llama/llama-3.3-70b-instruct:free', pricing: { prompt: '0', completion: '0' }, context_length: 131072 },
+                { id: 'google/gemma-3-27b-it:free', pricing: { prompt: '0', completion: '0' }, context_length: 96000 },
+              ],
+            }),
+          };
+        }
         const parsedBody = JSON.parse(init.body);
         modelsAttempted.push(parsedBody.model);
         if (modelsAttempted.length < 3) {
-          return { ok: false, status: 429 };
+          return { ok: false, status: 429, text: async () => 'Rate limited' };
         }
         return {
           ok: true,
@@ -401,18 +498,23 @@ Skills: SQL, Python, GTM Strategy`;
         };
       });
 
-      const res = await scoreJobWithOpenRouter(
-        { title: 'Associate Product Manager', company: { display_name: 'Linear' } },
-        validProfile,
-        'or-test-key'
-      );
+      try {
+        const res = await scoreJobWithOpenRouter(
+          { title: 'Associate Product Manager', company: { display_name: 'Linear' } },
+          validProfile,
+          'or-test-key'
+        );
 
-      expect(modelsAttempted).toEqual([
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'google/gemma-3-27b-it:free',
-        'openrouter/free',
-      ]);
-      expect(res.score).toBe(89);
+        expect(modelsAttempted).toEqual([
+          'meta-llama/llama-3.3-70b-instruct:free',
+          'google/gemma-3-27b-it:free',
+          'openrouter/free',
+        ]);
+        expect(res.score).toBe(89);
+      } finally {
+        resetOpenRouterFreeState();
+        global.fetch = prevFetch;
+      }
     });
 
     it('blocks SSRF metadata/private IPs and unsafe schemes while allowing public HTTPS URLs', async () => {
@@ -514,65 +616,40 @@ Skills: SQL, Python, GTM Strategy`;
       }
     });
 
-    it('trips Gemini circuit breaker after repeated 503s so subsequent jobs skip Gemini immediately', async () => {
+    it('cools down failing OpenRouter free models and falls back to offline rubric cleanly in scoreJob', async () => {
       const { scoreJob, resetProviderBreakers } = await import('../scripts/scout.js');
       resetProviderBreakers();
-      const prevGem = process.env.GEMINI_API_KEY;
       const prevOr = process.env.OPENROUTER_API_KEY;
-      process.env.GEMINI_API_KEY = 'dummy-gemini-key';
-      delete process.env.OPENROUTER_API_KEY;
+      process.env.OPENROUTER_API_KEY = 'dummy-or-key';
 
-      let geminiCalls = 0;
       const prevFetch = global.fetch;
       global.fetch = vi.fn().mockImplementation(async (url) => {
-        if (String(url).includes('generativelanguage.googleapis.com')) {
-          geminiCalls += 1;
+        if (String(url).includes('/api/v1/models')) {
           return {
-            ok: false,
-            status: 503,
-            text: async () => '{"error":{"code":503,"status":"UNAVAILABLE"}}',
+            ok: true,
+            json: async () => ({
+              data: [{ id: 'broken/free-model:free', pricing: { prompt: '0', completion: '0' } }],
+            }),
           };
         }
-        return { ok: false, status: 500, text: async () => '' };
+        return { ok: false, status: 503, text: async () => 'Service unavailable' };
       });
-
-      const mockGroq = {
-        chat: {
-          completions: {
-            create: vi.fn().mockResolvedValue({
-              choices: [{ message: { content: JSON.stringify({ score: 87, gap: 'None' }) } }],
-            }),
-          },
-        },
-      };
 
       const sampleJob = {
         id: 'test_cb_1',
         title: 'Associate Product Manager',
         company: { display_name: 'Linear' },
-        location: 'Remote',
-        description: 'Entry level APM with Python EDA and SEO skills.',
+        location: 'Hyderabad',
+        description: 'Entry level APM with Python EDA, GA4, and SEO skills.',
       };
 
       try {
-        // Call 1 (2 attempts -> fails 503, falls back to Groq -> 87)
-        const r1 = await scoreJob(sampleJob, validProfile, mockGroq);
-        // Call 2 (2 attempts -> fails 503, trips breaker, falls back to Groq -> 87)
-        const r2 = await scoreJob(sampleJob, validProfile, mockGroq);
-        const callsAfterTrip = geminiCalls;
-        // Call 3 must bypass Gemini in 0ms and go straight to Groq
-        const r3 = await scoreJob(sampleJob, validProfile, mockGroq);
-
-        expect(r1.score).toBe(87);
-        expect(r2.score).toBe(87);
-        expect(r3.score).toBe(87);
-        expect(callsAfterTrip).toBe(4);
-        expect(geminiCalls).toBe(4); // Zero extra calls on Call 3 because circuit is open
+        const res = await scoreJob(sampleJob, validProfile);
+        expect(res.score).toBeGreaterThanOrEqual(70);
+        expect(String(res.engine_used || '').toLowerCase()).toContain('deterministic');
       } finally {
         resetProviderBreakers();
         global.fetch = prevFetch;
-        if (prevGem === undefined) delete process.env.GEMINI_API_KEY;
-        else process.env.GEMINI_API_KEY = prevGem;
         if (prevOr === undefined) delete process.env.OPENROUTER_API_KEY;
         else process.env.OPENROUTER_API_KEY = prevOr;
       }
@@ -621,36 +698,50 @@ Skills: SQL, Python, GTM Strategy`;
       }
     }, 10000);
 
-    it('lib/llm.ts tracks provider circuit breakers and skips cooled-down OpenRouter failures', async () => {
+    it('lib/llm.ts tracks OpenRouter free-model cooldowns and skips recently failed models', async () => {
       const { generateStructuredJSONWithLLM, resetLlmCircuitBreakers } = await import('../lib/llm');
       resetLlmCircuitBreakers();
 
-      const prevGem = process.env.GEMINI_API_KEY;
-      const prevGroq = process.env.GROQ_API_KEY;
       const prevOr = process.env.OPENROUTER_API_KEY;
-      delete process.env.GEMINI_API_KEY;
-      delete process.env.GROQ_API_KEY;
       process.env.OPENROUTER_API_KEY = 'dummy-or-key';
 
-      let orCalls = 0;
+      const chatModels = [];
       const prevFetch = global.fetch;
-      global.fetch = vi.fn().mockImplementation(async () => {
-        orCalls += 1;
-        return { ok: false, status: 503 };
+      global.fetch = vi.fn().mockImplementation(async (url, init) => {
+        if (String(url).includes('/api/v1/models')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                { id: 'fail/one:free', pricing: { prompt: '0', completion: '0' } },
+                { id: 'ok/two:free', pricing: { prompt: '0', completion: '0' } },
+              ],
+            }),
+          };
+        }
+        const body = JSON.parse(init.body);
+        chatModels.push(body.model);
+        if (body.model === 'fail/one:free') {
+          return { ok: false, status: 503, text: async () => 'Down' };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: '{"ok":true}' } }],
+          }),
+        };
       });
 
       try {
-        await generateStructuredJSONWithLLM('prompt 1');
-        await generateStructuredJSONWithLLM('prompt 2');
-        const callsBeforeCooldown = orCalls;
-        await generateStructuredJSONWithLLM('prompt 3');
-        expect(callsBeforeCooldown).toBeGreaterThan(0);
-        expect(orCalls).toBe(callsBeforeCooldown);
+        const r1 = await generateStructuredJSONWithLLM('prompt 1');
+        expect(r1?.data).toEqual({ ok: true });
+        const r2 = await generateStructuredJSONWithLLM('prompt 2');
+        expect(r2?.data).toEqual({ ok: true });
+        // Call 1 tried fail/one:free -> ok/two:free; Call 2 skipped cooled-down fail/one:free immediately
+        expect(chatModels).toEqual(['fail/one:free', 'ok/two:free', 'ok/two:free']);
       } finally {
         resetLlmCircuitBreakers();
         global.fetch = prevFetch;
-        if (prevGem !== undefined) process.env.GEMINI_API_KEY = prevGem;
-        if (prevGroq !== undefined) process.env.GROQ_API_KEY = prevGroq;
         if (prevOr === undefined) delete process.env.OPENROUTER_API_KEY;
         else process.env.OPENROUTER_API_KEY = prevOr;
       }
@@ -1548,5 +1639,65 @@ Skills: SQL, Python, GTM Strategy`;
       expect(md).toContain('Grounded Proof:');
       expect(md).toContain('Day 5 Bump #1:');
     });
+
+    it('detects direct ATS and company career page adapters and keeps 3rd-party feeds OFF by default', async () => {
+      const { detectDirectAtsFromUrl } = await import('../lib/career-sources');
+      const { normalizeCandidateProfile } = await import('../lib/profile');
+
+      expect(detectDirectAtsFromUrl('https://boards.greenhouse.io/razorpay')).toMatchObject({
+        adapter_type: 'greenhouse',
+        adapter_config: { slug: 'razorpay' },
+      });
+      expect(detectDirectAtsFromUrl('https://jobs.lever.co/zepto')).toMatchObject({
+        adapter_type: 'lever',
+        adapter_config: { slug: 'zepto' },
+      });
+      expect(detectDirectAtsFromUrl('https://jobs.ashbyhq.com/linear')).toMatchObject({
+        adapter_type: 'ashby',
+        adapter_config: { slug: 'linear' },
+      });
+      expect(
+        detectDirectAtsFromUrl('https://nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite')
+      ).toMatchObject({
+        adapter_type: 'workday',
+      });
+      expect(detectDirectAtsFromUrl('https://apply.workable.com/raycast/')).toMatchObject({
+        adapter_type: 'workable',
+        adapter_config: { slug: 'raycast' },
+      });
+      expect(detectDirectAtsFromUrl('https://jobs.smartrecruiters.com/Visa')).toMatchObject({
+        adapter_type: 'smartrecruiters',
+        adapter_config: { slug: 'Visa' },
+      });
+      expect(detectDirectAtsFromUrl('https://framer.recruitee.com/')).toMatchObject({
+        adapter_type: 'recruitee',
+        adapter_config: { slug: 'framer' },
+      });
+      expect(detectDirectAtsFromUrl('https://www.keka.com/careers')).toMatchObject({
+        adapter_type: 'keka_darwinbox',
+      });
+      expect(detectDirectAtsFromUrl('https://example.com/careers')).toBeNull();
+
+      const normalized = normalizeCandidateProfile({});
+      expect(normalized.enable_third_party_feeds).toBe(false);
+    });
+
+    it('trims accidental leading/trailing whitespace from ADMIN_USER and ADMIN_PASS in auth tokens', async () => {
+      const { signToken, verifyToken } = await import('../lib/auth');
+      const prevUser = process.env.ADMIN_USER;
+      const prevPass = process.env.ADMIN_PASS;
+      try {
+        process.env.ADMIN_USER = '  AdminHandle  ';
+        process.env.ADMIN_PASS = '  SecretPass123. \n';
+        const token = await signToken('AdminHandle');
+        expect(await verifyToken(token)).toBe(true);
+      } finally {
+        if (prevUser === undefined) delete process.env.ADMIN_USER;
+        else process.env.ADMIN_USER = prevUser;
+        if (prevPass === undefined) delete process.env.ADMIN_PASS;
+        else process.env.ADMIN_PASS = prevPass;
+      }
+    });
   });
 });
+

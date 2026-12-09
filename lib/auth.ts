@@ -42,8 +42,8 @@ export function constantTimeEqual(a: string, b: string): boolean {
  * Uses Web Crypto API to be 100% compatible with Next.js Edge Runtime (middleware).
  */
 export async function signToken(): Promise<string> {
-  const adminUser = process.env.ADMIN_USER || DEFAULT_OPERATOR_USER;
-  const adminPass = process.env.ADMIN_PASS || DEFAULT_OPERATOR_KEY;
+  const adminUser = (process.env.ADMIN_USER || '').trim() || DEFAULT_OPERATOR_USER;
+  const adminPass = (process.env.ADMIN_PASS || '').trim() || DEFAULT_OPERATOR_KEY;
 
   const encoder = new TextEncoder();
   const keyMaterial = encoder.encode(adminPass);

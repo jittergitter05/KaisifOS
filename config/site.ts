@@ -1,50 +1,35 @@
 export const siteConfig = {
-  name: "KaisifOS",
-  author: "Shaik Kaisif Basha",
+  name: 'KaisifOS',
+  author: 'Shaik Kaisif Basha',
+  tagline: 'Smart Job Tracker & Career Page Scout',
   description:
-    "Autonomous job intelligence and outreach engine: aggregates direct-ATS public boards (Greenhouse, Lever, Ashby) and global feeds, evaluates fit across a 100-point 4-pillar rubric with a 4-tier free AI failover chain, synthesizes metric-backed outreach, and monitors Gmail threads for recruiter replies.",
-  githubRepo: "https://github.com/jittergitter05/KaisifOS",
-  freehireAttributionUrl: "https://github.com/strelov1/freehire",
+    'Monitors official company career pages, scores openings against your resume and preferences using free AI models, and prepares tailored application notes and follow-ups in one calm workspace.',
+  githubRepo: 'https://github.com/jittergitter05/KaisifOS',
+  freehireAttributionUrl: 'https://github.com/strelov1/freehire',
   workflows: {
-    jobScoutSchedule: "0 4 * * 0,1,3,5",
-    jobScoutHuman: "Sun, Mon, Wed, Fri · 04:00 UTC (09:30 IST)",
-    replyTrackerSchedule: "30 3 * * 1-5",
-    replyTrackerHuman: "Mon–Fri · 03:30 UTC (09:00 IST)",
-  },
-  stats: {
-    scouted_label: "Roles Evaluated (7d)",
-    match_label: "Mean Fit Score",
-    sent_label: "Active Applications",
-    response_label: "Verified Reply Rate",
+    jobScoutSchedule: '0 4 * * 0,1,3,5',
+    jobScoutHuman: 'Sun, Mon, Wed, Fri · 09:30 IST',
+    replyTrackerSchedule: '30 3 * * 1-5',
+    replyTrackerHuman: 'Mon–Fri · 09:00 IST',
   },
   features: [
     {
-      step: "01",
-      title: "Direct-ATS & Feed Scout",
-      mechanism:
-        "Parallel ingestion across Greenhouse, Lever, and Ashby public JSON boards (inspired by strelov1/freehire), RemoteOK, Remotive, Himalayas, Arbeitnow, Internshala, and optional FREEHIRE_API_URL / JSearch",
-      outcome: "Eliminates manual board polling and duplicate role evaluation via canonical company::title deduplication",
+      step: '01',
+      title: 'Watch real company career pages',
+      description:
+        'Add any company careers URL directly in the app. KaisifOS auto-detects Greenhouse, Lever, Ashby, Workday, Workable, SmartRecruiters, Recruitee, and custom pages — no flaky job-board scrapers required.',
     },
     {
-      step: "02",
-      title: "4-Tier Failover & Rubric Scoring",
-      mechanism:
-        "Cascades Gemini 4 Hydrogen -> Groq Llama 3.3 70B -> OpenRouter 3-model :free router -> Always-on Deterministic 4-Pillar Rubric v3.2 across Role (40), Skill (30), Seniority (15), and Comp/Geo (15)",
-      outcome: "Surfaces verified conviction matches even with zero external API keys configured",
+      step: '02',
+      title: 'Score every role honestly',
+      description:
+        'Each opening is scored out of 100 across role match, skills, experience level, and location/pay using OpenRouter’s free-only model pool with automatic fallback across healthy free models.',
     },
     {
-      step: "03",
-      title: "Metric-Grounded Outreach Synthesis",
-      mechanism:
-        "Injects verified proof metrics and portfolio URLs directly from the active candidate profile into LinkedIn DMs, cold emails, and STAR prep packs",
-      outcome: "Zero fabricated claims; tailored cold outreach and interview framing per role",
-    },
-    {
-      step: "04",
-      title: "Autonomous Reply Tracker",
-      mechanism:
-        "Polls Gmail API metadata headers on weekdays against APPLIED companies and dispatches high-signal Discord notifications",
-      outcome: "Automatically transitions pipeline status to REPLIED when recruiters respond",
+      step: '03',
+      title: 'Apply faster & never miss a follow-up',
+      description:
+        'Generate grounded resume bullets, hiring-manager outreach, and screening Q&As backed strictly by your real proof metrics, then track applications and recruiter replies in one clean board.',
     },
   ],
 };

@@ -1,5 +1,3 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
-import Groq from 'groq-sdk';
 import { CandidateProfile } from './profile';
 import {
   decodeAndStripHtml,
@@ -8,11 +6,13 @@ import {
 } from './eligibility';
 import {
   extractHighSignalJdContext,
-  parseLooseJSON,
-  redactSecrets,
   SKILL_SYNONYMS,
   ROLE_SYNONYMS,
 } from './utils';
+import {
+  callOpenRouterFreeJson,
+  resetOpenRouterFreeState,
+} from './openrouter-free.js';
 
 export interface FourPillarSubscores {
   role_match: number; // out of 40
@@ -40,10 +40,11 @@ export interface OutreachToneSet {
 }
 
 export interface FallbackChainStatus {
-  gemini: string;
-  groq: string;
   openrouter: string;
   deterministic: string;
+  model_used?: string;
+  free_catalogue_count?: number;
+  tried_models?: string[];
 }
 
 export interface JobEvaluationResult {
@@ -64,114 +65,8 @@ export interface JobEvaluationResult {
   fallback_chain_status?: FallbackChainStatus;
 }
 
-export function getGeminiClient(): GoogleGenAI | null {
-  if (!process.env.GEMINI_API_KEY) return null;
-  return new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return Promise.race([
-    promise,
-    new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
-    }),
-  ]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
-}
-
-type LlmProviderName = 'gemini' | 'groq' | 'openrouter';
-
-const LLM_COOLDOWN_MS = 90_000;
-const LLM_AUTH_COOLDOWN_MS = 600_000;
-const LLM_TRIP_THRESHOLD = 2;
-
-const llmProviderBreakers: Record<
-  LlmProviderName,
-  { failures: number; openUntil: number; lastReason: string }
-> = {
-  gemini: { failures: 0, openUntil: 0, lastReason: '' },
-  groq: { failures: 0, openUntil: 0, lastReason: '' },
-  openrouter: { failures: 0, openUntil: 0, lastReason: '' },
-};
-
 export function resetLlmCircuitBreakers(): void {
-  for (const key of Object.keys(llmProviderBreakers) as LlmProviderName[]) {
-    llmProviderBreakers[key] = { failures: 0, openUntil: 0, lastReason: '' };
-  }
-}
-
-function isLlmProviderOpen(name: LlmProviderName): { open: boolean; waitSec: number; reason: string } {
-  const b = llmProviderBreakers[name];
-  if (b.openUntil > 0) {
-    const remaining = b.openUntil - Date.now();
-    if (remaining > 0) {
-      return { open: true, waitSec: Math.ceil(remaining / 1000), reason: b.lastReason };
-    }
-    b.openUntil = 0;
-    b.failures = LLM_TRIP_THRESHOLD - 1;
-  }
-  return { open: false, waitSec: 0, reason: '' };
-}
-
-function markLlmProviderSuccess(name: LlmProviderName): void {
-  llmProviderBreakers[name] = { failures: 0, openUntil: 0, lastReason: '' };
-}
-
-function markLlmProviderFailure(name: LlmProviderName, err: unknown): void {
-  const msg = String((err as Error)?.message || err || '');
-  const status = (err as { status?: number })?.status;
-  const isAuthError = status === 401 || status === 403 || /\b(401|403|api key|unauthorized)\b/i.test(msg);
-  const b = llmProviderBreakers[name];
-  if (isAuthError) {
-    b.failures = LLM_TRIP_THRESHOLD;
-    b.openUntil = Date.now() + LLM_AUTH_COOLDOWN_MS;
-    b.lastReason = 'auth-error';
-    return;
-  }
-  b.failures += 1;
-  b.lastReason = redactSecrets(msg, 60);
-  if (b.failures >= LLM_TRIP_THRESHOLD) {
-    b.openUntil = Date.now() + LLM_COOLDOWN_MS;
-  }
-}
-
-function isTransientError(err: unknown): boolean {
-  const msg = String((err as Error)?.message || err || '').toLowerCase();
-  const status = (err as { status?: number })?.status;
-  return (
-    status === 429 ||
-    status === 500 ||
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
-    /429|503|502|rate.?limit|quota|timed out|overloaded|unavailable/.test(msg)
-  );
-}
-
-async function withExponentialRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
-  let lastErr: unknown;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      return await fn();
-    } catch (err) {
-      lastErr = err;
-      if (attempt === maxAttempts || !isTransientError(err)) {
-        throw err;
-      }
-      const jitter = Math.floor(Math.random() * 250);
-      await new Promise((r) => setTimeout(r, attempt * 650 + jitter));
-    }
-  }
-  throw lastErr;
+  resetOpenRouterFreeState();
 }
 
 function escapeRegExp(str: string): string {
@@ -222,188 +117,36 @@ const ROLE_STOP_WORDS = new Set([
   'strategy',
 ]);
 
-async function callOpenRouterFreeModel<T>(
-  model: string,
-  prompt: string,
-  systemInstruction: string
-): Promise<T | null> {
-  if (!process.env.OPENROUTER_API_KEY) return null;
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-      'HTTP-Referer': process.env.APP_URL || 'https://kaisifos.local',
-      'X-Title': 'KaisifOS Job Intelligence',
-    },
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: systemInstruction },
-        { role: 'user', content: prompt },
-      ],
-      response_format: { type: 'json_object' },
-      temperature: 0.1,
-    }),
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!res.ok) {
-    throw new Error(`OpenRouter HTTP ${res.status}`);
-  }
-  const payload = await res.json();
-  return parseLooseJSON<T>(payload.choices?.[0]?.message?.content || '{}');
-}
-
 /**
- * Generic structured JSON helper across the Free Multi-LLM Fallback Chain:
- * Gemini 4 Hydrogen -> Groq Llama 3.3 70B -> OpenRouter Free (:free) -> Deterministic Fallback.
+ * Structured JSON helper powered exclusively by OpenRouter's live free-only catalogue
+ * with automatic rotation across healthy $0 models + openrouter/free on every request.
  */
 export async function generateStructuredJSONWithLLM<T = Record<string, unknown>>(
   prompt: string,
-  systemInstruction = 'Output strictly valid JSON.',
-  options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM' }
+  systemInstruction = 'Output strictly valid JSON with no markdown fences.',
+  _options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM' }
 ): Promise<{ data: T; engine_used: string; fallback_chain_status: FallbackChainStatus } | null> {
-  const fullPrompt = `${systemInstruction}\n\n${prompt}`;
-  const thinkingLevel =
-    options?.thinkingLevel === 'LOW' || (options?.thinkingBudget !== undefined && options.thinkingBudget <= 512)
-      ? ThinkingLevel.LOW
-      : ThinkingLevel.MEDIUM;
+  const result = await callOpenRouterFreeJson<T>({
+    prompt,
+    systemInstruction,
+    maxAttempts: 5,
+    timeoutMs: 12000,
+    temperature: 0.1,
+    appTitle: 'KaisifOS Job Workspace',
+  });
 
-  const chainStatus: FallbackChainStatus = {
-    gemini: process.env.GEMINI_API_KEY ? 'pending' : 'unconfigured',
-    groq:
-      process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-')
-        ? 'pending'
-        : 'unconfigured',
-    openrouter: process.env.OPENROUTER_API_KEY ? 'pending' : 'unconfigured',
-    deterministic: 'ready',
-  };
-
-  // 1. Google Gemini Free Tier (gemini-4-hydrogen — strictly no temperature or thinkingBudget)
-  const ai = getGeminiClient();
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-  const geminiBreaker = isLlmProviderOpen('gemini');
-  if (ai && !geminiBreaker.open) {
-    try {
-      const response = await withExponentialRetry(
-        () =>
-          withTimeout(
-            ai.models.generateContent({
-              model: geminiModel,
-              contents: fullPrompt,
-              config: {
-                responseMimeType: 'application/json',
-                thinkingConfig: { thinkingLevel },
-              },
-            }),
-            10000,
-            'Gemini generateContent'
-          ),
-        2
-      );
-      const parsed = parseLooseJSON<T>(response.text || '{}');
-      if (parsed) {
-        markLlmProviderSuccess('gemini');
-        chainStatus.gemini = 'ok';
-        return {
-          data: parsed,
-          engine_used: 'Gemini 4 Hydrogen (Free Tier)',
-          fallback_chain_status: chainStatus,
-        };
-      }
-      chainStatus.gemini = 'invalid-json';
-    } catch (err) {
-      markLlmProviderFailure('gemini', err);
-      const safeMsg = redactSecrets((err as Error).message, 60);
-      chainStatus.gemini = `failed: ${safeMsg}`;
-      console.warn('[LLM JSON Helper] Gemini fallback triggered:', safeMsg);
-    }
-  } else if (ai && geminiBreaker.open) {
-    chainStatus.gemini = `cooldown-open (${geminiBreaker.waitSec}s)`;
-  }
-
-  // 2. Groq Cloud Free Tier
-  const groqBreaker = isLlmProviderOpen('groq');
-  if (process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-') && !groqBreaker.open) {
-    try {
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-      const completion = await withExponentialRetry(
-        () =>
-          withTimeout(
-            groq.chat.completions.create({
-              model: 'llama-3.3-70b-versatile',
-              messages: [
-                { role: 'system', content: systemInstruction },
-                { role: 'user', content: prompt },
-              ],
-              response_format: { type: 'json_object' },
-              temperature: 0.1,
-            }),
-            10000,
-            'Groq chat completion'
-          ),
-        2
-      );
-      const parsed = parseLooseJSON<T>(completion.choices[0]?.message?.content || '{}');
-      if (parsed) {
-        markLlmProviderSuccess('groq');
-        chainStatus.groq = 'ok';
-        return {
-          data: parsed,
-          engine_used: 'Groq Llama 3.3 70B (Free Tier)',
-          fallback_chain_status: chainStatus,
-        };
-      }
-      chainStatus.groq = 'invalid-json';
-    } catch (err) {
-      markLlmProviderFailure('groq', err);
-      const safeMsg = redactSecrets((err as Error).message, 60);
-      chainStatus.groq = `failed: ${safeMsg}`;
-      console.warn('[LLM JSON Helper] Groq fallback triggered:', safeMsg);
-    }
-  } else if (process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-') && groqBreaker.open) {
-    chainStatus.groq = `cooldown-open (${groqBreaker.waitSec}s)`;
-  }
-
-  // 3. OpenRouter Free Tier (Llama 3.3 70B -> Gemma 3 27B -> openrouter/free auto-router)
-  const orBreaker = isLlmProviderOpen('openrouter');
-  if (process.env.OPENROUTER_API_KEY && !orBreaker.open) {
-    const models = [
-      { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'OpenRouter Llama 3.3 70B (:free)' },
-      { id: 'google/gemma-3-27b-it:free', label: 'OpenRouter Gemma 3 27B (:free)' },
-      { id: 'openrouter/free', label: 'OpenRouter Free Auto-Router (:free)' },
-    ];
-    let lastOrErr: unknown = null;
-    for (const m of models) {
-      try {
-        const res = await withExponentialRetry(
-          () => callOpenRouterFreeModel<T>(m.id, prompt, systemInstruction),
-          2
-        );
-        if (res) {
-          markLlmProviderSuccess('openrouter');
-          chainStatus.openrouter = `ok (${m.id})`;
-          return {
-            data: res,
-            engine_used: m.label,
-            fallback_chain_status: chainStatus,
-          };
-        }
-      } catch (err) {
-        lastOrErr = err;
-        const safeMsg = redactSecrets((err as Error).message, 48);
-        chainStatus.openrouter = `failed (${m.id}): ${safeMsg}`;
-        console.warn(`[LLM JSON Helper] OpenRouter (${m.id}) fallback triggered:`, safeMsg);
-      }
-    }
-    if (lastOrErr) {
-      markLlmProviderFailure('openrouter', lastOrErr);
-    }
-    if (chainStatus.openrouter === 'pending') {
-      chainStatus.openrouter = 'invalid-json';
-    }
-  } else if (process.env.OPENROUTER_API_KEY && orBreaker.open) {
-    chainStatus.openrouter = `cooldown-open (${orBreaker.waitSec}s)`;
+  if (result.ok && result.data) {
+    return {
+      data: result.data,
+      engine_used: result.engineLabel || `OpenRouter Free (${result.modelUsed || 'auto'})`,
+      fallback_chain_status: {
+        openrouter: result.status,
+        deterministic: 'standby',
+        model_used: result.modelUsed,
+        free_catalogue_count: result.catalogueCount,
+        tried_models: result.triedModels,
+      },
+    };
   }
 
   return null;
@@ -812,11 +555,9 @@ function ensureExactPillarReasonMarkers(
 }
 
 /**
- * Multi-Provider Free LLM Fallback Chain:
- * 1. Gemini 4 Hydrogen Free Tier (@google/genai: gemini-4-hydrogen)
- * 2. Groq Cloud Free Tier (llama-3.3-70b-versatile)
- * 3. OpenRouter Free Tier (llama-3.3-70b-instruct:free -> gemma-3-27b-it:free -> openrouter/free)
- * 4. Deterministic 4-Pillar Rubric Engine
+ * OpenRouter Free-Only Dynamic Catalogue Evaluation Engine:
+ * 1. Live OpenRouter $0/:free catalogue rotation + openrouter/free smart router
+ * 2. Offline Deterministic 4-Pillar Rubric safety net
  */
 export async function evaluateJobWithFreeChain(
   job: { title: string; company: string; location: string; salary: string; description: string },
@@ -1100,11 +841,6 @@ Return JSON with exact evidence-first key order:
   return {
     ...baseline,
     fallback_chain_status: {
-      gemini: process.env.GEMINI_API_KEY ? 'fallback-exhausted' : 'unconfigured',
-      groq:
-        process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-')
-          ? 'fallback-exhausted'
-          : 'unconfigured',
       openrouter: process.env.OPENROUTER_API_KEY ? 'fallback-exhausted' : 'unconfigured',
       deterministic: 'active',
     },

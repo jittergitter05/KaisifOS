@@ -4,82 +4,57 @@ dotenv.config();
 const subsystems = [
   {
     name: 'DATABASE_URL',
-    subsystem: 'Neon Serverless Postgres Direct URL (Migrations / CLI)',
+    subsystem: 'Neon Serverless Postgres (Primary Persistence & Career Sources)',
     required: false,
   },
   {
     name: 'DATABASE_URL_POOLED',
-    subsystem: 'Neon Serverless Postgres Pooled Connection (Serverless / Next.js)',
-    required: false,
-  },
-  {
-    name: 'GEMINI_API_KEY',
-    subsystem: 'AI Chain Tier 1 (Gemini 4 Hydrogen)',
-    required: false,
-  },
-  {
-    name: 'GROQ_API_KEY',
-    subsystem: 'AI Chain Tier 2 (Groq Llama 3.3 70B)',
+    subsystem: 'Neon Serverless Postgres Pooled Connection (Optional Override)',
     required: false,
   },
   {
     name: 'OPENROUTER_API_KEY',
-    subsystem: 'AI Chain Tier 3 (OpenRouter :free Cascade)',
-    required: false,
-  },
-  {
-    name: 'FREEHIRE_API_URL',
-    subsystem: 'Optional External strelov1/freehire Bridge',
-    required: false,
-  },
-  {
-    name: 'RAPIDAPI_KEY',
-    subsystem: 'Optional JSearch Aggregator Feed',
+    subsystem: 'OpenRouter Free-Only AI Catalogue & Auto-Fallback Engine',
     required: false,
   },
   {
     name: 'GOOGLE_SHEET_ID',
-    subsystem: 'Google Sheets v4 Ledger',
+    subsystem: 'Google Sheets v4 Legacy Import / Mirror',
     required: false,
   },
   {
     name: 'GOOGLE_SERVICE_KEY_BASE64',
-    subsystem: 'Google Cloud Service Account (Sheets + Gmail)',
-    required: false,
-  },
-  {
-    name: 'GMAIL_USER_EMAIL',
-    subsystem: 'Autonomous Gmail Reply Tracker Target',
+    subsystem: 'Google Cloud Service Account (Sheets Import)',
     required: false,
   },
   {
     name: 'DISCORD_WEBHOOK_URL',
-    subsystem: 'Discord High-Conviction Digest Webhook',
+    subsystem: 'Discord High-Fit Match & Reply Notifications',
     required: false,
   },
   {
     name: 'INGEST_WEBHOOK_SECRET',
-    subsystem: 'Naukri / LinkedIn Alert Email Webhook Bearer Token',
+    subsystem: 'Gmail Alert & Recruiter Reply Apps Script Webhook Secret',
     required: false,
   },
   {
     name: 'APP_URL',
-    subsystem: 'Canonical Origin & OpenRouter Referer Header',
+    subsystem: 'Canonical App Origin (Discord links & OpenRouter Referer)',
     required: false,
   },
   {
     name: 'ADMIN_USER',
-    subsystem: 'Operator Auth Handle',
+    subsystem: 'Console Username',
     required: true,
   },
   {
     name: 'ADMIN_PASS',
-    subsystem: 'Operator Auth Passkey',
+    subsystem: 'Console Password',
     required: true,
   },
 ];
 
-console.log(`Checking KaisifOS environment configuration (${subsystems.length} variables across 5 subsystems)...`);
+console.log(`Checking KaisifOS environment configuration (${subsystems.length} variables)...`);
 
 let fallbackCount = 0;
 
@@ -94,23 +69,11 @@ for (const item of subsystems) {
     }
     continue;
   }
-
-  if (item.name === 'GROQ_API_KEY' && val.startsWith('xai-')) {
-    console.warn('[WARN] GROQ_API_KEY uses deprecated paid xai- prefix and will be bypassed in failover chain.');
-    fallbackCount++;
-    continue;
-  }
-
   console.log(`[OK] ${item.name} configured (${item.subsystem}).`);
 }
 
-const hasAnyLlm =
-  Boolean(process.env.GEMINI_API_KEY) ||
-  Boolean(process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-')) ||
-  Boolean(process.env.OPENROUTER_API_KEY);
-
-if (!hasAnyLlm) {
-  console.log('[INFO] 0 external LLM keys configured — Deterministic 4-Pillar Rubric v3.2 is active (100% zero-cost guarantee).');
+if (!process.env.OPENROUTER_API_KEY || !process.env.OPENROUTER_API_KEY.trim()) {
+  console.log('[INFO] OPENROUTER_API_KEY unset — offline deterministic scoring fallback is active.');
 }
 
 if (process.env.GOOGLE_SERVICE_KEY_BASE64) {
@@ -131,7 +94,7 @@ if (process.env.GOOGLE_SERVICE_KEY_BASE64) {
 }
 
 if (fallbackCount > 0) {
-  console.log(`\nBuild proceeding in Hybrid Local-Persistence Mode (${fallbackCount} cloud/auth vars using local fallback).`);
+  console.log(`\nBuild proceeding with ${fallbackCount} optional/auth local fallbacks.`);
 } else {
   console.log('\nAll core environment variables verified.');
 }

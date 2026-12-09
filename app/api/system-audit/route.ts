@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { isAuthorizedRequest, isCustomAuthConfigured } from '@/lib/auth';
 import {
@@ -8,10 +8,15 @@ import {
   getStorageHealthInfo,
 } from '@/lib/sheets';
 import { getCandidateProfileAsync } from '@/lib/profile';
+import {
+  getOpenRouterFreePoolSnapshot,
+  probeOpenRouterFreePool,
+} from '@/lib/openrouter-free.js';
+import { listCareerSources } from '@/lib/career-sources';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const cookieStore = cookies();
   const authCookie = cookieStore.get('kaisifos_auth')?.value;
   const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
@@ -19,327 +24,181 @@ export async function GET() {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const stats = await getPublicStats();
-  const profile = await getCandidateProfileAsync();
-  const storageHealth = getStorageHealthInfo(stats.cloud_error);
+  const runLiveProbe = req.nextUrl.searchParams.get('live') === '1';
 
-  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY);
-  const groqKey = process.env.GROQ_API_KEY || '';
-  const groqHasDeprecatedXai = groqKey.startsWith('xai-');
-  const groqConfigured = Boolean(groqKey && !groqHasDeprecatedXai);
-  const openRouterConfigured = Boolean(process.env.OPENROUTER_API_KEY);
-  const freehireBridgeConfigured = Boolean(process.env.FREEHIRE_API_URL);
+  const [stats, profile, managedSources, liveProbe] = await Promise.all([
+    getPublicStats(),
+    getCandidateProfileAsync(),
+    listCareerSources(),
+    runLiveProbe ? probeOpenRouterFreePool() : Promise.resolve(null),
+  ]);
+
+  const storageHealth = getStorageHealthInfo(stats.cloud_error);
+  const openRouterSnapshot = getOpenRouterFreePoolSnapshot();
+  const openRouterConfigured = Boolean(process.env.OPENROUTER_API_KEY?.trim());
   const neonConfigured = isNeonPostgresConfigured();
+  const sheetsConfigured = isCloudSheetsConfigured();
   const ingestWebhookConfigured = Boolean(process.env.INGEST_WEBHOOK_SECRET?.trim());
+  const discordConfigured = Boolean(process.env.DISCORD_WEBHOOK_URL?.trim());
+  const authConfigured = isCustomAuthConfigured();
+
+  const activeSourcesCount = managedSources.filter((s) => s.enabled).length;
+  const healthySourcesCount = managedSources.filter((s) => s.enabled && s.last_status === 'ok').length;
 
   const envChecks = [
     {
-      name: 'DATABASE_URL',
-      category: 'Primary Persistence (Neon Postgres)',
-      description:
-        'Shared Neon Serverless Postgres connection string (direct or pooled via DATABASE_URL_POOLED) for canonical cross-source deduplication, retry-safe LLM evaluation states, and multi-source lineage',
-      required: false,
-      configured: neonConfigured,
-      fallback: 'Google Sheets v4 Sync -> Atomic Local JSON Store (data/jobs-store.json)',
-    },
-    {
-      name: 'GEMINI_API_KEY',
-      category: 'Free AI Chain (Tier 1)',
-      description:
-        'Google Gemini 4 Hydrogen free tier for multimodal PDF resume extraction & 4-pillar evaluation',
-      required: false,
-      configured: geminiConfigured,
-      fallback: 'Groq Llama 3.3 70B -> OpenRouter :free -> Deterministic 4-Pillar Rubric v3.2',
-    },
-    {
-      name: 'GROQ_API_KEY',
-      category: 'Free AI Chain (Tier 2)',
-      description: groqHasDeprecatedXai
-        ? 'Detected deprecated xai- prefix (bypassed). Provide a free gsk_ Groq Cloud key.'
-        : 'Groq Cloud free tier (llama-3.3-70b-versatile) for fast JSON rubric evaluation',
-      required: false,
-      configured: groqConfigured,
-      fallback: 'OpenRouter 3-Model :free Cascade -> Deterministic 4-Pillar Rubric v3.2',
-    },
-    {
       name: 'OPENROUTER_API_KEY',
-      category: 'Free AI Chain (Tier 3)',
+      category: 'AI Scoring & Prep (Free-Only Pool)',
       description:
-        'OpenRouter 3-model :free cascade (llama-3.3-70b-instruct:free · gemma-3-27b-it:free · openrouter/free)',
+        'Connects to OpenRouter’s live catalogue of $0 free models with automatic rotation across healthy free models on every call.',
       required: false,
       configured: openRouterConfigured,
-      fallback: 'Deterministic 4-Pillar Rubric v3.2 (Always-On)',
+      fallback: 'Built-in Deterministic Rubric (offline safety net)',
     },
     {
-      name: 'FREEHIRE_API_URL',
-      category: 'Optional External Bridge',
+      name: 'DATABASE_URL',
+      category: 'Primary Database (Neon Postgres)',
       description:
-        'Optional SSRF-validated strelov1/freehire HTTP API bridge (built-in Workday + 6 Direct-ATS + Keka/Darwinbox Career Connectors run regardless)',
+        'Stores your jobs, pipeline stages, profile, and updatable company career page sources.',
       required: false,
-      configured: freehireBridgeConfigured,
-      fallback: 'Built-in Workday CXS + Greenhouse · Lever · Ashby · Workable · SmartRecruiters · Recruitee + Keka/Darwinbox',
+      configured: neonConfigured,
+      fallback: 'Google Sheets Sync -> Local JSON Store',
     },
     {
-      name: 'RAPIDAPI_KEY',
-      category: 'Optional Job Feed',
-      description: 'Optional RapidAPI JSearch aggregator key (strictly constrained to Hyderabad, India when relocation is false)',
+      name: 'ADMIN_USER',
+      category: 'Workspace Sign-In',
+      description: 'Username protecting your private workspace and API routes.',
+      required: true,
+      configured: Boolean(process.env.ADMIN_USER && process.env.ADMIN_USER.trim() !== ''),
+      fallback: 'Open Local Mode (when both username and password are unset)',
+    },
+    {
+      name: 'ADMIN_PASS',
+      category: 'Workspace Sign-In',
+      description: 'Password used to sign your secure session cookie.',
+      required: true,
+      configured: Boolean(process.env.ADMIN_PASS && process.env.ADMIN_PASS.trim() !== ''),
+      fallback: 'Open Local Mode (when both username and password are unset)',
+    },
+    {
+      name: 'APP_URL',
+      category: 'Site URL',
+      description: 'Your live site address (e.g. https://your-site.vercel.app) for links and OpenRouter headers.',
       required: false,
-      configured: Boolean(process.env.RAPIDAPI_KEY),
-      fallback: '13 Zero-Key Company Career Page & Direct-ATS Feeds',
+      configured: Boolean(process.env.APP_URL?.trim()),
+      fallback: 'https://kaisifos.local',
+    },
+    {
+      name: 'INGEST_WEBHOOK_SECRET',
+      category: 'Gmail Automation',
+      description: 'Secret token authorizing your Google Apps Script to push job alerts and recruiter replies.',
+      required: false,
+      configured: ingestWebhookConfigured,
+      fallback: 'Manual Add Job modal & Browser Bookmarklet',
     },
     {
       name: 'GOOGLE_SHEET_ID',
-      category: 'Google Sheets Ledger & Profile Sync',
-      description:
-        'Secondary Google Spreadsheet ID (auto-provisions Sheet1 + SeenJobs + Profile tabs on first write)',
+      category: 'Legacy Google Sheets Import',
+      description: 'Optional spreadsheet ID for one-click migration into Neon Postgres or secondary sync.',
       required: false,
-      configured: Boolean(process.env.GOOGLE_SHEET_ID),
-      fallback: neonConfigured
-        ? 'Neon Serverless Postgres Primary Store (DATABASE_URL)'
-        : storageHealth.ephemeralFallback
-        ? 'Ephemeral /tmp Runtime Store (resets on container cold restart)'
-        : 'Atomic Local JSON Store (data/jobs-store.json + data/profile.json)',
+      configured: Boolean(process.env.GOOGLE_SHEET_ID?.trim()),
+      fallback: 'Neon Postgres Primary Store',
     },
     {
       name: 'GOOGLE_SERVICE_KEY_BASE64',
-      category: 'Google Cloud Service Auth',
-      description:
-        'Base64 (or raw JSON) Google Cloud Service Account for Sheets v4 Ledger, Profile Sync & Gmail API',
+      category: 'Legacy Google Sheets Import',
+      description: 'Service account credentials for reading/importing your historical Google Sheet.',
       required: false,
-      configured: Boolean(process.env.GOOGLE_SERVICE_KEY_BASE64),
-      fallback: neonConfigured
-        ? 'Neon Serverless Postgres Primary Store (DATABASE_URL)'
-        : storageHealth.ephemeralFallback
-        ? 'Ephemeral /tmp Runtime Store (resets on container cold restart)'
-        : 'Atomic Local JSON Store (data/jobs-store.json)',
-    },
-    {
-      name: 'GMAIL_USER_EMAIL',
-      category: 'Autonomous Reply Tracker',
-      description:
-        'Google Workspace inbox monitored by scripts/reply-tracker.js on weekdays (03:30 UTC; requires Workspace Domain-Wide Delegation)',
-      required: false,
-      configured: Boolean(process.env.GMAIL_USER_EMAIL),
-      fallback: `Active profile email (${profile.email})`,
+      configured: Boolean(process.env.GOOGLE_SERVICE_KEY_BASE64?.trim()),
+      fallback: 'Neon Postgres Primary Store',
     },
     {
       name: 'DISCORD_WEBHOOK_URL',
       category: 'Notifications',
-      description: 'Discord webhook for high-conviction scout digests & Gmail reply alerts',
+      description: 'Optional Discord webhook for high-fit job alerts and recruiter interview notifications.',
       required: false,
-      configured: Boolean(process.env.DISCORD_WEBHOOK_URL),
-      fallback: 'In-app Executive Scout Digest (/admin/digest)',
-    },
-    {
-      name: 'INGEST_WEBHOOK_SECRET',
-      category: 'Alert Ingestion Webhook',
-      description:
-        'Bearer secret authenticating automated Google Apps Script forwarding of Naukri, LinkedIn & Wellfound job alert emails to /api/ingest/webhook',
-      required: false,
-      configured: ingestWebhookConfigured,
-      fallback: '1-Click Browser Clipper (/admin/clip) + Direct-ATS & Workday Feeds',
-    },
-    {
-      name: 'APP_URL',
-      category: 'Canonical Origin',
-      description: 'Deployment origin URL passed to Discord links & OpenRouter HTTP-Referer headers',
-      required: false,
-      configured: Boolean(process.env.APP_URL),
-      fallback: 'https://kaisifos.local',
-    },
-    {
-      name: 'ADMIN_USER',
-      category: 'Operator Authentication',
-      description: 'Operator handle protecting /admin/* routes and mutating APIs',
-      required: true,
-      configured: Boolean(process.env.ADMIN_USER && process.env.ADMIN_USER.trim() !== ''),
-      fallback: 'Open Local Operator Mode when paired ADMIN_PASS is also unset',
-    },
-    {
-      name: 'ADMIN_PASS',
-      category: 'Operator Authentication',
-      description: 'Operator passkey used for HMAC-SHA256 session cookie signing',
-      required: true,
-      configured: Boolean(process.env.ADMIN_PASS && process.env.ADMIN_PASS.trim() !== ''),
-      fallback: 'Open Local Operator Mode when paired ADMIN_USER is also unset',
+      configured: discordConfigured,
+      fallback: 'In-app Follow-Ups & To Review tabs',
     },
   ];
 
   const failoverChains = [
     {
-      name: 'Role Evaluation & Prep Chain',
-      activeTier: geminiConfigured
-        ? 'Tier 1: Gemini 4 Hydrogen'
-        : groqConfigured
-        ? 'Tier 2: Groq Llama 3.3 70B'
-        : openRouterConfigured
-        ? 'Tier 3: OpenRouter :free Cascade'
-        : 'Tier 4: Deterministic 4-Pillar Rubric v3.2',
+      name: 'AI Evaluation & Apply Kit Pool',
+      activeTier: openRouterConfigured
+        ? liveProbe?.ok && liveProbe.modelUsed
+          ? `OpenRouter Free Pool · ${liveProbe.modelUsed}`
+          : openRouterSnapshot.topModels?.[0]
+          ? `OpenRouter Free Pool · ${openRouterSnapshot.topModels[0]}`
+          : 'OpenRouter Free-Only Dynamic Catalogue ($0 models)'
+        : 'Offline Deterministic Rubric (Add OPENROUTER_API_KEY)',
       tiers: [
-        { label: 'Tier 1 · Gemini 4 Hydrogen', status: geminiConfigured ? 'Ready' : 'Skipped (No Key)' },
         {
-          label: 'Tier 2 · Groq Llama 3.3 70B',
-          status: groqConfigured
-            ? 'Ready'
-            : groqHasDeprecatedXai
-            ? 'Bypassed (xai- key)'
-            : 'Skipped (No Key)',
+          label: 'Tier 1 · Live OpenRouter $0 Free Catalogue (Auto-Rotates Healthy Models)',
+          status: openRouterConfigured ? 'Ready ($0 Strictly Enforced)' : 'Add OPENROUTER_API_KEY',
         },
         {
-          label: 'Tier 3 · OpenRouter 3-Model (:free)',
-          status: openRouterConfigured ? 'Ready' : 'Skipped (No Key)',
+          label: 'Tier 2 · OpenRouter Free Router (openrouter/free)',
+          status: openRouterConfigured ? 'Automatic Backup' : 'Add OPENROUTER_API_KEY',
         },
-        { label: 'Tier 4 · Deterministic Rubric v3.2 (Retry-Safe Queue)', status: 'Always-On Guarantee' },
+        {
+          label: 'Tier 3 · Built-In Deterministic Rubric',
+          status: 'Always-On Offline Net',
+        },
       ],
     },
     {
-      name: 'Resume / CV Extraction Chain',
-      activeTier: geminiConfigured
-        ? 'Native PDF Multimodal + Deterministic AST'
-        : groqConfigured || openRouterConfigured
-        ? 'FlateDecode Text + LLM Refinement + AST'
-        : 'FlateDecode Zlib Stream + Deterministic AST',
+      name: 'Direct Company Career Page Scanner',
+      activeTier: `${activeSourcesCount} active company career sources${profile.enable_third_party_feeds ? ' + 3rd-party boards' : ' (Direct Only)'}`,
       tiers: [
         {
-          label: 'Stage 1 · Gemini Native PDF Inline Bytes',
-          status: geminiConfigured ? 'Ready' : 'Text Fallback',
-        },
-        { label: 'Stage 2 · Node zlib FlateDecode + Tj/TJ AST', status: 'Always-On Guarantee' },
-        { label: 'Stage 3 · Redirect-Pinned Google Drive / Docs Stream', status: 'Always-On Guarantee' },
-      ],
-    },
-    {
-      name: 'Persistence & Direct-ATS Ingestion',
-      activeTier:
-        storageHealth.storageMode === 'neon-postgres'
-          ? 'Neon Serverless Postgres (Canonical Dedup + Retry Queue)'
-          : storageHealth.storageMode === 'cloud-sheets'
-          ? 'Google Sheets v4 (Auto-Provisioned + Profile Sync)'
-          : storageHealth.storageMode === 'ephemeral-tmp'
-          ? 'Ephemeral /tmp Runtime Fallback (Read-Only Host)'
-          : 'Atomic Local Disk (data/)',
-      tiers: [
-        {
-          label: 'Neon Serverless Postgres (DATABASE_URL)',
-          status: neonConfigured ? 'Connected (Primary)' : 'Optional / Unconfigured',
+          label: 'UI-Managed Company Career Pages (Neon Postgres)',
+          status: `${activeSourcesCount} active (${healthySourcesCount} verified)`,
         },
         {
-          label: 'Google Sheets v4 (Sheet1 + SeenJobs + Profile)',
-          status: isCloudSheetsConfigured()
-            ? stats.cloud_error
-              ? 'Error (Using Fallback)'
-              : 'Connected'
-            : storageHealth.ephemeralFallback
-            ? '/tmp Ephemeral Fallback'
-            : 'Local Fallback',
+          label: 'Official ATS Connectors (Greenhouse · Lever · Ashby · Workday · Workable · SmartRecruiters · Recruitee)',
+          status: 'Always-On',
         },
         {
-          label: 'Workday CXS + Keka/Darwinbox + 6 Direct-ATS Feeds',
-          status: 'Always-On (30+ Boards)',
-        },
-        {
-          label: 'Alert Email Webhook & 1-Click Browser Clipper',
-          status: ingestWebhookConfigured ? 'Webhook + Clipper Ready' : 'Clipper Ready',
+          label: 'Optional 3rd-Party Job Boards (RemoteOK · Remotive · Himalayas · Arbeitnow)',
+          status: profile.enable_third_party_feeds ? 'Enabled (Opt-In)' : 'Off by Default',
         },
       ],
     },
   ];
-
-  const discordConfigured = Boolean(process.env.DISCORD_WEBHOOK_URL?.trim());
-  const llmConfigured = geminiConfigured || groqConfigured || openRouterConfigured;
-  const authConfigured = isCustomAuthConfigured();
 
   const readinessChecklist = [
     {
-      id: 'auth-lockdown',
-      label: 'Operator Auth Lockdown (ADMIN_USER + ADMIN_PASS)',
-      status: authConfigured ? 'pass' : 'warn',
-      detail: authConfigured
-        ? 'HMAC-SHA256 login gate active with constant-time verification and CSRF origin checks.'
-        : 'Running in Open Local Operator Mode. Set ADMIN_USER and ADMIN_PASS in .env before public deployment.',
+      id: 'openrouter-free',
+      label: 'OpenRouter Free-Only AI Pool',
+      status: openRouterConfigured ? 'pass' : 'warn',
+      detail: openRouterConfigured
+        ? `Strictly filters OpenRouter catalogue to $0 free models (${openRouterSnapshot.cachedFreeModelCount || 'live'} models cached) and auto-rotates on rate limits.`
+        : 'Add a free OPENROUTER_API_KEY to enable AI scoring, Apply Kits, and tailored outreach.',
     },
     {
       id: 'neon-postgres',
-      label: 'Shared Neon Serverless Postgres Persistence',
+      label: 'Neon Postgres Database',
       status: neonConfigured ? 'pass' : 'warn',
       detail: neonConfigured
-        ? 'DATABASE_URL active with canonical cross-source deduplication, follow-up cadence timestamps, and reply intelligence columns.'
-        : 'Using local/Sheets fallback. Configure DATABASE_URL for zero-loss cloud persistence.',
+        ? `Connected (${stats.total_tracked} tracked jobs, ${activeSourcesCount} active company sources).`
+        : 'Using local/Sheets storage. Add DATABASE_URL for fast cloud persistence.',
     },
     {
-      id: 'free-llm-chain',
-      label: 'Free 4-Tier AI Scoring & ATS Tailor Chain',
-      status: llmConfigured ? 'pass' : 'warn',
-      detail: llmConfigured
-        ? `Live LLM tier configured (${geminiConfigured ? 'Gemini' : groqConfigured ? 'Groq' : 'OpenRouter'}) with deterministic retry-safe fallback.`
-        : 'No LLM API key detected — running strictly on Deterministic Rubric v3.2 + Grounded Tailor Engine.',
+      id: 'auth-lockdown',
+      label: 'Workspace Sign-In Protection',
+      status: authConfigured ? 'pass' : 'warn',
+      detail: authConfigured
+        ? 'Protected by username + password with encrypted session cookies.'
+        : 'Running in open local mode. Set ADMIN_USER and ADMIN_PASS before sharing publicly.',
     },
     {
-      id: 'webhook-secret',
-      label: 'Ingestion & Reply Webhook Bearer Secret',
+      id: 'gmail-sync',
+      label: 'Gmail Job Alerts & Reply Sync',
       status: ingestWebhookConfigured ? 'pass' : 'warn',
       detail: ingestWebhookConfigured
-        ? 'INGEST_WEBHOOK_SECRET configured with constant-time SHA-256 Bearer verification for Apps Script automation.'
-        : 'Set INGEST_WEBHOOK_SECRET in .env to authorize Google Apps Script job-alert & Gmail reply push webhooks.',
-    },
-    {
-      id: 'discord-alerts',
-      label: 'Discord Real-Time Interview & Scout Alerts',
-      status: discordConfigured ? 'pass' : 'warn',
-      detail: discordConfigured
-        ? 'DISCORD_WEBHOOK_URL configured — instant notifications enabled for high-match roles and recruiter replies.'
-        : 'Optional: add DISCORD_WEBHOOK_URL for push alerts on INTERVIEW invites and daily high-conviction matches.',
-    },
-    {
-      id: 'consumer-gmail-reply-webhook',
-      label: 'Consumer @gmail.com Reply Intelligence Endpoint',
-      status: ingestWebhookConfigured ? 'pass' : 'warn',
-      detail: ingestWebhookConfigured
-        ? 'GET/POST /api/ingest/reply ready — auto-classifies INTERVIEW / REPLIED / REJECTED while filtering automated application receipts.'
-        : 'Endpoint live at /api/ingest/reply; configure INGEST_WEBHOOK_SECRET and paste the Apps Script below to automate consumer Gmail tracking.',
-    },
-  ];
-
-  const auditFindings = [
-    {
-      id: 'ARCH-05',
-      layer: 'Reply Intelligence, Follow-Up Cadence, People Finder & Grounded ATS Tailor Studio',
-      before: 'Consumer @gmail.com replies required manual stage updates; applied roles lacked Day-5/11 follow-up tracking; hiring managers required manual LinkedIn searches; resume bullets had no JD tailoring studio.',
-      after:
-        'Added /api/ingest/reply (filtering AUTO_ACK receipts), Day-5/11/21 cadence + >14d stale expiry bulk archival, 1-click persona Boolean LinkedIn People Finder, and zero-fabrication /api/tailor studio with Blob .md/.html export.',
-      status: 'VERIFIED',
-    },
-    {
-      id: 'ARCH-04',
-      layer: 'Canonical Cross-Source Deduplication, Positive Geo Allowlist & Retry-Safe LLM Queue',
-      before: 'Cross-source duplicates (JSearch vs ATS) re-evaluated every run; LLM 503 fallback locked roles in SeenJobs forever; US/DE roles leaked through.',
-      after:
-        'Canonical company-title-geo key merges multi-source sightings (`sourcesSeen[]`), positive allowlist blocks non-Hyderabad/foreign roles when relocation is false, and deterministic fallback marks `needs_llm_retry = true`.',
-      status: 'VERIFIED',
-    },
-    {
-      id: 'ARCH-01',
-      layer: 'Neon Postgres + Read-Only Container & Cloud Profile Sync',
-      before: 'Serverless/Cloud Run hosts mounting data/ as read-only threw 503 EROFS on profile/job saves.',
-      after:
-        '4-tier persistence: Neon Serverless Postgres (`DATABASE_URL`) -> Google Sheets Profile!A1 & Sheet1 -> writable data/ -> automatic /tmp runtime overlay.',
-      status: 'VERIFIED',
-    },
-    {
-      id: 'ARCH-02',
-      layer: 'SSRF, CSV Injection, & Redirect-Pinned Security Perimeter',
-      before: 'Open redirects, private IP URL bridges, formula injection in CSV export, and unthrottled AI/login endpoints.',
-      after:
-        'Redirect host pinning on Drive, validateSafePublicUrl on FREEHIRE_API_URL, RFC4180 + formula escaping in CSV, and sliding-window IP rate limits on auth/evaluate/prep/tailor/ingest.',
-      status: 'VERIFIED',
-    },
-    {
-      id: 'ARCH-03',
-      layer: 'Iframe Cookie Compatibility & Pre-Slice Direct-ATS Prioritization',
-      before: 'ATS connectors sliced the first 5 roles alphabetically (often US-only), dropping Hyderabad/Remote roles lower on the board.',
-      after:
-        'All 6 Direct-ATS connectors pre-sort postings by Hyderabad/India/Remote + target role keywords before per-board slicing.',
-      status: 'VERIFIED',
+        ? 'Webhook secret configured — ready for automated Apps Script alerts and recruiter reply detection.'
+        : 'Optional: set INGEST_WEBHOOK_SECRET to sync job alert emails and recruiter replies from Gmail.',
     },
   ];
 
@@ -347,30 +206,49 @@ export async function GET() {
     timestamp: new Date().toISOString(),
     authConfigured,
     neonConfigured,
-    freehireBridgeConfigured,
+    sheetsConfigured,
+    canMigrateFromSheets: neonConfigured && sheetsConfigured,
     ingestWebhookConfigured,
     discordConfigured,
-    llmConfigured,
+    llmConfigured: openRouterConfigured,
+    openRouter: {
+      ...openRouterSnapshot,
+      configured: openRouterConfigured,
+      strictlyFreeOnly: true,
+      catalogueSize: openRouterSnapshot.cachedFreeModelCount,
+      lastSuccessModel: openRouterSnapshot.topModels?.[0] || null,
+      liveProbe: liveProbe
+        ? {
+            ...liveProbe,
+            model: liveProbe.modelUsed || null,
+            catalogueSize: liveProbe.freeModelCount,
+          }
+        : null,
+    },
+    careerSources: {
+      total: managedSources.length,
+      active: activeSourcesCount,
+      healthy: healthySourcesCount,
+      thirdPartyFeedsEnabled: Boolean(profile.enable_third_party_feeds),
+    },
     storageMode: neonConfigured
       ? 'neon-postgres'
-      : isCloudSheetsConfigured() && !stats.cloud_error
+      : sheetsConfigured && !stats.cloud_error
       ? 'cloud-sheets'
       : 'local-store',
     persistenceMode: storageHealth.storageMode,
     ephemeralFallback: storageHealth.ephemeralFallback,
-    resolvedDataDir: storageHealth.resolvedDataDir,
     cloudError: stats.cloud_error,
-    aiEngine: geminiConfigured
-      ? 'Gemini 4 Hydrogen (Free Tier)'
-      : groqConfigured
-      ? 'Groq Llama 3.3 70B (Free Tier)'
-      : openRouterConfigured
-      ? 'OpenRouter Llama 3.3 70B (:free)'
-      : 'Deterministic 4-Pillar Rubric v3.2',
+    aiEngine: openRouterConfigured
+      ? liveProbe?.ok && liveProbe.modelUsed
+        ? `OpenRouter Free (${liveProbe.modelUsed})`
+        : openRouterSnapshot.topModels?.[0]
+        ? `OpenRouter Free (${openRouterSnapshot.topModels[0]})`
+        : 'OpenRouter Free-Only Dynamic Pool'
+      : 'Deterministic Rubric (Offline)',
     stats,
     readinessChecklist,
     envChecks,
     failoverChains,
-    auditFindings,
   });
 }

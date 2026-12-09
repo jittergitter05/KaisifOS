@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import { google } from 'googleapis';
-import Groq from 'groq-sdk';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import {
@@ -19,7 +18,12 @@ import {
   readNeonCandidateProfile,
   writeNeonCandidateProfile,
   recordNeonScoutRun,
+  listNeonCareerSources,
 } from '../lib/neon-db.js';
+import {
+  callOpenRouterFreeJson,
+  resetOpenRouterFreeState,
+} from '../lib/openrouter-free.js';
 
 dotenv.config();
 
@@ -1623,18 +1627,14 @@ export async function fetchJSearchJobs(profile) {
   return jobs;
 }
 
-// ─── MULTI-PROVIDER FREE LLM SCORING CHAIN + CIRCUIT BREAKERS ────────────────
-// 1. Gemini 4 Hydrogen (Free Tier)
-// 2. Groq Cloud Free Tier (Llama 3.3 70B)
-// 3. OpenRouter Free Models (:free 3-model cascade)
-// 4. Deterministic 4-Pillar Rubric Fallback
+// ─── OPENROUTER FREE-ONLY DYNAMIC CATALOGUE SCORING ENGINE ───────────────────
+// Rotates automatically across live $0 / :free models in OpenRouter's catalogue
+// + openrouter/free smart auto-router, falling back to deterministic rubric offline.
 
 const CIRCUIT_COOLDOWN_MS = 180_000;
-const CIRCUIT_TRIP_THRESHOLD = 2;
+const CIRCUIT_TRIP_THRESHOLD = 3;
 
 const providerBreakers = {
-  gemini: { failures: 0, openUntil: 0, permanentDown: false, trippedLogged: false },
-  groq: { failures: 0, openUntil: 0, permanentDown: false, trippedLogged: false },
   openrouter: { failures: 0, openUntil: 0, permanentDown: false, trippedLogged: false },
 };
 
@@ -1645,7 +1645,7 @@ export function resetProviderBreakers() {
     providerBreakers[key].permanentDown = false;
     providerBreakers[key].trippedLogged = false;
   }
-  global.groqFailed = false;
+  resetOpenRouterFreeState();
 }
 
 function recordProviderSuccess(name) {
@@ -1665,7 +1665,7 @@ function recordProviderTransientFailure(name, reason) {
     if (!b.trippedLogged) {
       b.trippedLogged = true;
       console.warn(
-        `[CircuitBreaker] ${name.toUpperCase()} paused for ${Math.round(CIRCUIT_COOLDOWN_MS / 1000)}s after ${b.failures} consecutive failures (${reason}) — fast-routing to next engine.`
+        `[CircuitBreaker] ${name.toUpperCase()} paused for ${Math.round(CIRCUIT_COOLDOWN_MS / 1000)}s after ${b.failures} consecutive failures (${reason}).`
       );
     }
   }
@@ -1686,7 +1686,6 @@ function isProviderAvailable(name) {
   if (!b || b.permanentDown) return false;
   if (b.openUntil > 0) {
     if (Date.now() < b.openUntil) return false;
-    // Half-open recovery attempt after cooldown expires
     b.openUntil = 0;
     b.failures = CIRCUIT_TRIP_THRESHOLD - 1;
     b.trippedLogged = false;
@@ -1694,230 +1693,44 @@ function isProviderAvailable(name) {
   return true;
 }
 
-function isTransientStatusOrError(status, message = '') {
-  if (status && [429, 500, 502, 503, 504].includes(status)) return true;
-  return /429|503|502|504|timeout|timed out|aborted|overloaded|unavailable|econnreset|fetch failed/i.test(
-    String(message || '')
-  );
-}
-
-global.groqFailed = false;
-
-export async function scoreJobWithGemini(job, profile, apiKey, hooks = {}) {
-  const prompt = buildPrompt(job, profile);
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-
-  let retries = 2;
-  let backoff = 1200;
-
-  while (retries > 0) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              thinkingConfig: { thinkingLevel: 'LOW' },
-            },
-          }),
-          signal: AbortSignal.timeout(9000),
-        }
-      );
-
-      if (!res.ok) {
-        if ([400, 401, 403, 404].includes(res.status)) {
-          console.warn(`[Gemini] Non-transient HTTP ${res.status} for "${job.title}". Failing fast.`);
-          if (res.status === 401 || res.status === 403) {
-            hooks.onHardFailure?.(`HTTP ${res.status}`);
-          }
-          return { score: 0 };
-        }
-        throw Object.assign(new Error(`Gemini HTTP error ${res.status}: ${await res.text()}`), {
-          status: res.status,
-        });
-      }
-
-      const data = await res.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-      const parsedData = JSON.parse(text);
-
-      if (
-        typeof parsedData.score !== 'number' ||
-        parsedData.score < 0 ||
-        parsedData.score > 100
-      ) {
-        console.warn(
-          `[Gemini] Bad score format for "${job.title}": ${JSON.stringify(parsedData.score)}`
-        );
-        return { score: 0 };
-      }
-      hooks.onSuccess?.();
-      return parsedData;
-    } catch (error) {
-      // Do not waste backoff sleeps on malformed non-JSON responses
-      if (error instanceof SyntaxError) {
-        console.warn(`[Gemini] Malformed JSON output for "${job.title}". Failing fast.`);
-        return { score: 0 };
-      }
-
-      const transient = isTransientStatusOrError(error?.status, error?.message);
-      console.warn(
-        `[Gemini] Error for "${job.title}":`,
-        error.message,
-        `Retries left: ${retries - 1}`
-      );
-      retries--;
-      if (transient && retries > 0) {
-        const jitter = Math.floor(Math.random() * 350);
-        await delay(backoff + jitter);
-        backoff *= 2;
-      } else {
-        if (transient) {
-          hooks.onTransientFailure?.(error.message?.slice(0, 80) || 'transient error');
-        }
-        return { score: 0 };
-      }
-    }
-  }
-  return { score: 0 };
-}
-
-export async function scoreJobWithGroq(job, profile, groq, hooks = {}) {
-  const prompt = buildPrompt(job, profile);
-
-  let retries = 2;
-  let backoff = 1200;
-
-  while (retries > 0) {
-    try {
-      const response = await Promise.race([
-        groq.chat.completions.create({
-          model: 'llama-3.3-70b-versatile',
-          messages: [{ role: 'user', content: prompt }],
-          response_format: { type: 'json_object' },
-          temperature: 0.1,
-          max_tokens: 600,
-        }),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Groq request timed out after 10000ms')), 10000)
-        ),
-      ]);
-
-      const text = response.choices[0]?.message?.content || '{}';
-      const data = JSON.parse(text);
-
-      if (typeof data.score !== 'number' || data.score < 0 || data.score > 100) {
-        console.warn(`[Groq] Bad score for "${job.title}": ${JSON.stringify(data.score)}`);
-        return { score: 0 };
-      }
-      hooks.onSuccess?.();
-      return data;
-    } catch (error) {
-      if (
-        error?.status === 401 ||
-        error?.status === 403 ||
-        error?.message?.includes('401') ||
-        error?.message?.includes('api_key') ||
-        error?.message?.includes('API key')
-      ) {
-        hooks.onHardFailure?.('Groq key unauthorized');
-        throw error;
-      }
-      const isTransient = isTransientStatusOrError(error?.status, error?.message);
-      retries--;
-      if (isTransient && retries > 0) {
-        console.warn(`[Groq] Transient error (${error.message?.slice(0, 60)}) → retry in ${backoff}ms`);
-        await delay(backoff);
-        backoff *= 2;
-      } else {
-        console.error(`[Groq] Error for "${job.title}":`, error.message?.substring(0, 100));
-        if (isTransient) {
-          hooks.onTransientFailure?.(error.message?.slice(0, 80) || 'Groq transient error');
-        }
-        return { score: 0 };
-      }
-    }
-  }
-  return { score: 0 };
-}
-
 export async function scoreJobWithOpenRouter(job, profile, apiKey, hooks = {}) {
   const prompt = buildPrompt(job, profile);
-  const freeModels = [
-    'meta-llama/llama-3.3-70b-instruct:free',
-    'google/gemma-3-27b-it:free',
-    'openrouter/free',
-  ];
-  let hadUpstreamFailure = false;
-
-  for (const model of freeModels) {
-    try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-          'HTTP-Referer': process.env.APP_URL || 'https://kaisifos.local',
-          'X-Title': 'KaisifOS Job Intelligence',
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.1,
-          response_format: { type: 'json_object' },
-        }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 402 || res.status === 403) {
-          hooks.onHardFailure?.(`OpenRouter HTTP ${res.status}`);
-          return { score: 0 };
-        }
-        hadUpstreamFailure = true;
-        continue;
-      }
-      const data = await res.json();
-      const raw = (data.choices?.[0]?.message?.content || '{}')
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```\s*$/i, '')
-        .trim();
-      let parsed = null;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        const firstBrace = raw.indexOf('{');
-        const lastBrace = raw.lastIndexOf('}');
-        if (firstBrace !== -1 && lastBrace > firstBrace) {
-          parsed = JSON.parse(raw.slice(firstBrace, lastBrace + 1));
-        }
-      }
-      if (
+  const res = await callOpenRouterFreeJson({
+    prompt,
+    apiKey,
+    systemInstruction:
+      'You are a recruiting intelligence system. Extract evidence first, cite only verified candidate proof, and return strictly valid JSON.',
+    maxAttempts: 5,
+    timeoutMs: 11000,
+    temperature: 0.1,
+    appTitle: 'KaisifOS Scheduled Scout',
+    validate: (parsed) =>
+      Boolean(
         parsed &&
-        typeof parsed.score === 'number' &&
-        Number.isFinite(parsed.score) &&
-        parsed.score >= 0 &&
-        parsed.score <= 100
-      ) {
-        hooks.onSuccess?.();
-        return parsed;
-      }
-    } catch (err) {
-      hadUpstreamFailure = true;
-      console.warn(`[OpenRouter] Model ${model} error for "${job.title}":`, err.message);
-    }
+          typeof parsed.score === 'number' &&
+          Number.isFinite(parsed.score) &&
+          parsed.score >= 0 &&
+          parsed.score <= 100
+      ),
+  });
+
+  if (res.ok && res.data) {
+    hooks.onSuccess?.();
+    return {
+      ...res.data,
+      engine_used: res.engineLabel || `OpenRouter Free (${res.modelUsed || 'auto'})`,
+    };
   }
-  if (hadUpstreamFailure) {
-    hooks.onTransientFailure?.('all :free models failed');
+
+  if (res.status?.startsWith('auth-error')) {
+    hooks.onHardFailure?.(res.error || res.status);
+  } else if (res.status !== 'unconfigured') {
+    hooks.onTransientFailure?.(res.error || 'all live :free models failed');
   }
   return { score: 0 };
 }
 
-export async function scoreJob(job, profile, groq, baselineOverride = null) {
+export async function scoreJob(job, profile, _legacyUnused = null, baselineOverride = null) {
   const baseline = baselineOverride || scoreJobDeterministic(job, profile);
   const eligibility = evaluateHardEligibility(
     {
@@ -1947,49 +1760,6 @@ export async function scoreJob(job, profile, groq, baselineOverride = null) {
     };
   };
 
-  // 1. Provider 1: Google Gemini Free Tier
-  if (process.env.GEMINI_API_KEY && isProviderAvailable('gemini')) {
-    try {
-      const res = await scoreJobWithGemini(job, profile, process.env.GEMINI_API_KEY, {
-        onSuccess: () => recordProviderSuccess('gemini'),
-        onTransientFailure: (reason) => recordProviderTransientFailure('gemini', reason),
-        onHardFailure: (reason) => disableProviderPermanently('gemini', reason),
-      });
-      if (res && res.score > 0) return enforceGuardrail(res, 'Gemini 4 Hydrogen');
-    } catch (err) {
-      console.warn(`[Scout] Gemini fallback triggered for "${job.title}":`, err.message);
-    }
-  }
-
-  // 2. Provider 2: Groq Cloud Free Tier (skip deprecated xai- Grok keys)
-  const groqKey = process.env.GROQ_API_KEY || '';
-  if (groq && !groqKey.startsWith('xai-') && !global.groqFailed && isProviderAvailable('groq')) {
-    try {
-      const res = await scoreJobWithGroq(job, profile, groq, {
-        onSuccess: () => recordProviderSuccess('groq'),
-        onTransientFailure: (reason) => recordProviderTransientFailure('groq', reason),
-        onHardFailure: (reason) => {
-          global.groqFailed = true;
-          disableProviderPermanently('groq', reason);
-        },
-      });
-      if (res && res.score > 0) return enforceGuardrail(res, 'Groq Llama 3.3 70B');
-    } catch (err) {
-      if (
-        err?.status === 401 ||
-        err?.status === 403 ||
-        err?.message?.includes('401') ||
-        err?.message?.includes('api_key') ||
-        err?.message?.includes('API key')
-      ) {
-        console.warn('[Scout] Groq key unauthorized. Switching to OpenRouter / Deterministic...');
-        global.groqFailed = true;
-        disableProviderPermanently('groq', 'HTTP 401');
-      }
-    }
-  }
-
-  // 3. Provider 3: OpenRouter Free Models
   if (process.env.OPENROUTER_API_KEY && isProviderAvailable('openrouter')) {
     try {
       const res = await scoreJobWithOpenRouter(job, profile, process.env.OPENROUTER_API_KEY, {
@@ -1997,13 +1767,12 @@ export async function scoreJob(job, profile, groq, baselineOverride = null) {
         onTransientFailure: (reason) => recordProviderTransientFailure('openrouter', reason),
         onHardFailure: (reason) => disableProviderPermanently('openrouter', reason),
       });
-      if (res && res.score > 0) return enforceGuardrail(res, 'OpenRouter :free');
+      if (res && res.score > 0) return enforceGuardrail(res, res.engine_used || 'OpenRouter Free');
     } catch (err) {
       console.warn(`[Scout] OpenRouter fallback triggered:`, err.message);
     }
   }
 
-  // 4. Provider 4: Deterministic 4-Pillar Rubric Fallback
   return baseline;
 }
 
@@ -2117,8 +1886,6 @@ async function main() {
   resetProviderBreakers();
 
   try {
-    const groqKey = process.env.GROQ_API_KEY || '';
-    const groq = groqKey && !groqKey.startsWith('xai-') ? new Groq({ apiKey: groqKey }) : null;
     const profilePath = path.join(__dirname, '../data/profile.json');
     const neonConfigured = isNeonPostgresConfigured();
     const hasSheetsConfig = Boolean(
@@ -2126,7 +1893,7 @@ async function main() {
     );
 
     console.log(
-      '[Scout] Starting v4.1 — sources: Company Career Pages (incl. Keka/Darwinbox) + Workday + 6 Direct-ATS (Greenhouse/Lever/Ashby/Workable/SmartRecruiters/Recruitee) + RemoteOK + Remotive + Himalayas + Arbeitnow + JSearch (Internshala disabled unless profile.enable_internshala=true)'
+      '[Scout] Starting v5.0 — Direct Company Career Pages & Official ATS Boards (OpenRouter Free-Only Dynamic Catalogue)'
     );
 
     let auth = null;
@@ -2142,24 +1909,80 @@ async function main() {
     }
 
     const profile = await loadProfileForCli(sheets, auth, profilePath);
-    const enableInternshala = profile?.enable_internshala === true;
+
+    // Merge user-managed Neon career sources (added from UI) into active crawl targets
+    if (neonConfigured) {
+      try {
+        const managedSources = await listNeonCareerSources();
+        const enabledSources = (managedSources || []).filter((s) => s && s.enabled !== false);
+        if (enabledSources.length > 0) {
+          profile.ats_companies = profile.ats_companies || {};
+          const gh = new Set(profile.ats_companies.greenhouse || []);
+          const lv = new Set(profile.ats_companies.lever || []);
+          const ash = new Set(profile.ats_companies.ashby || []);
+          const wk = new Set(profile.ats_companies.workable || []);
+          const sr = new Set(profile.ats_companies.smartrecruiters || []);
+          const rc = new Set(profile.ats_companies.recruitee || []);
+          const wd = Array.isArray(profile.ats_companies.workday) ? [...profile.ats_companies.workday] : [];
+          const urls = new Set(profile.career_urls || []);
+
+          for (const src of enabledSources) {
+            const url = String(src.careersUrl || '').trim();
+            if (!url) continue;
+            if (src.adapterType === 'greenhouse' && src.adapterConfig?.slug) gh.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'lever' && src.adapterConfig?.slug) lv.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'ashby' && src.adapterConfig?.slug) ash.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'workable' && src.adapterConfig?.slug) wk.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'smartrecruiters' && src.adapterConfig?.slug) sr.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'recruitee' && src.adapterConfig?.slug) rc.add(String(src.adapterConfig.slug));
+            else if (src.adapterType === 'workday' && src.adapterConfig?.tenant && src.adapterConfig?.site) {
+              wd.push({
+                tenant: String(src.adapterConfig.tenant),
+                site: String(src.adapterConfig.site),
+                host: String(src.adapterConfig.host || 'wd5'),
+                company: src.companyName,
+              });
+            } else {
+              urls.add(url);
+            }
+          }
+          profile.ats_companies = {
+            ...profile.ats_companies,
+            greenhouse: Array.from(gh),
+            lever: Array.from(lv),
+            ashby: Array.from(ash),
+            workable: Array.from(wk),
+            smartrecruiters: Array.from(sr),
+            recruitee: Array.from(rc),
+            workday: wd,
+          };
+          profile.career_urls = Array.from(urls);
+          console.log(`[Scout] Merged ${enabledSources.length} UI-managed Neon career sources.`);
+        }
+      } catch (e) {
+        console.warn('[Scout] Neon managed sources read warning:', e.message);
+      }
+    }
+
+    const enableThirdPartyFeeds = profile?.enable_third_party_feeds === true;
+    const enableInternshala = enableThirdPartyFeeds && profile?.enable_internshala === true;
     const [seenIds, existingSheetIds, neonStateMap] = await Promise.all([
       sheets && auth ? getSeenJobIds(sheets, auth).catch(() => new Set()) : Promise.resolve(new Set()),
       sheets && auth ? getExistingJobIds(sheets, auth).catch(() => new Set()) : Promise.resolve(new Set()),
       neonConfigured ? getNeonCanonicalStateMap() : Promise.resolve(new Map()),
     ]);
     console.log(
-      `[Scout] State loaded — Neon canonical keys: ${neonStateMap.size} | Seen IDs: ${seenIds.size} | Sheet IDs: ${existingSheetIds.size} | Internshala: ${enableInternshala ? 'OPT-IN ON' : 'DISABLED'}`
+      `[Scout] State loaded — Neon canonical keys: ${neonStateMap.size} | Seen IDs: ${seenIds.size} | Sheet IDs: ${existingSheetIds.size} | 3rd-Party Boards: ${enableThirdPartyFeeds ? 'OPT-IN ON' : 'OFF (Direct Career Pages Only)'}`
     );
 
     const [rawFreeHire, rawInternshala, rawRemoteOK, rawRemotive, rawHimalayas, rawJSearch] =
       await Promise.all([
         fetchFreeHireAtsJobs(profile),
         enableInternshala ? fetchInternshalaJobs(profile) : Promise.resolve([]),
-        fetchRemoteOKJobs(profile),
-        fetchRemotiveJobs(profile),
-        fetchHimalayasJobs(),
-        fetchJSearchJobs(profile),
+        enableThirdPartyFeeds ? fetchRemoteOKJobs(profile) : Promise.resolve([]),
+        enableThirdPartyFeeds ? fetchRemotiveJobs(profile) : Promise.resolve([]),
+        enableThirdPartyFeeds ? fetchHimalayasJobs() : Promise.resolve([]),
+        enableThirdPartyFeeds ? fetchJSearchJobs(profile) : Promise.resolve([]),
       ]);
 
     const rawJobs = [
@@ -2171,15 +1994,19 @@ async function main() {
       ...rawJSearch,
     ];
     const sourceCounts = {
-      FreeHire: rawFreeHire.length,
-      ...(enableInternshala ? { Internshala: rawInternshala.length } : {}),
-      RemoteOK: rawRemoteOK.length,
-      Remotive: rawRemotive.length,
-      Himalayas: rawHimalayas.length,
-      JSearch: rawJSearch.length,
+      DirectCareerAndATS: rawFreeHire.length,
+      ...(enableThirdPartyFeeds
+        ? {
+            ...(enableInternshala ? { Internshala: rawInternshala.length } : {}),
+            RemoteOK: rawRemoteOK.length,
+            Remotive: rawRemotive.length,
+            Himalayas: rawHimalayas.length,
+            JSearch: rawJSearch.length,
+          }
+        : {}),
     };
     console.log(
-      `[Scout] Raw: ${rawJobs.length} (FreeHire/Workday ATS: ${rawFreeHire.length}${enableInternshala ? ` | Internshala: ${rawInternshala.length}` : ''} | RemoteOK: ${rawRemoteOK.length} | Remotive: ${rawRemotive.length} | Himalayas: ${rawHimalayas.length} | JSearch: ${rawJSearch.length})`
+      `[Scout] Raw: ${rawJobs.length} (Direct Career Pages & ATS: ${rawFreeHire.length}${enableThirdPartyFeeds ? ` | 3rd-Party: ${rawJobs.length - rawFreeHire.length}` : ' | 3rd-Party: OFF'})`
     );
 
     // Canonical Cross-Source Deduplication (buildCanonicalJobKey: company::title::geoBucket)
@@ -2425,7 +2252,7 @@ async function main() {
             deadlineTriggered = true;
             return { job, scoreData: baseline };
           }
-          const scoreData = await scoreJob(job, profile, groq, baseline);
+          const scoreData = await scoreJob(job, profile, null, baseline);
           return { job, scoreData };
         })
       );
@@ -2479,10 +2306,9 @@ async function main() {
         }
       }
 
-      const anyLlmStillOpen =
-        (process.env.GEMINI_API_KEY && isProviderAvailable('gemini')) ||
-        (groq && isProviderAvailable('groq')) ||
-        (process.env.OPENROUTER_API_KEY && isProviderAvailable('openrouter'));
+      const anyLlmStillOpen = Boolean(
+        process.env.OPENROUTER_API_KEY && isProviderAvailable('openrouter')
+      );
 
       if (!deadlineTriggered && anyLlmStillOpen && i + 2 < jobsToScore.length) {
         await delay(600);

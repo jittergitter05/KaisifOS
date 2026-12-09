@@ -63,7 +63,53 @@ export async function GET(request: NextRequest) {
     const storageHealth = getStorageHealthInfo(cloudError);
     const telemetry = isNeonPostgresConfigured() ? await getNeonTelemetrySummary() : null;
 
+    const jobs =
+      Array.isArray(richRecords) && richRecords.length > 0
+        ? richRecords.map((rec, idx) => ({
+            rowId: idx + 2,
+            id: rec.id,
+            canonicalKey: rec.canonicalKey,
+            date: rec.date || '',
+            title: rec.title,
+            company: rec.company,
+            location: rec.location || '',
+            salary: rec.salary || '',
+            score: rec.score,
+            reasons: rec.reasons,
+            gap: rec.gap,
+            url: rec.url,
+            dm: rec.dm,
+            emailDraft: rec.emailDraft || '',
+            resumeAngle: rec.resumeAngle,
+            status: rec.status || 'NEW',
+            source: detectSource(rec.id || ''),
+            evaluationStatus: rec.evaluationStatus,
+            needsLlmRetry: rec.needsLlmRetry,
+            sourcesSeen: rec.sourcesSeen || [],
+            appliedAt: rec.appliedAt ?? null,
+            lastFollowUpAt: rec.lastFollowUpAt ?? null,
+            followUpCount: rec.followUpCount ?? 0,
+            lastReplySummary: rec.lastReplySummary || '',
+            lastReplyClassification: rec.lastReplyClassification || '',
+          }))
+        : rows.slice(1).map((r, idx) => ({
+            rowId: idx + 2,
+            date: r[0] || '',
+            id: r[1] || `row_${idx + 2}`,
+            title: r[2] || 'Untitled Role',
+            company: r[3] || 'Unknown',
+            score: Number(r[4]) || 0,
+            reasons: r[5] || '',
+            gap: r[6] || '',
+            url: r[7] || '',
+            dm: r[8] || '',
+            resumeAngle: r[9] || '',
+            status: r[10] || 'NEW',
+            source: detectSource(r[1] || ''),
+          }));
+
     return NextResponse.json({
+      jobs,
       rows,
       richRecords: richRecords || [],
       telemetry,
@@ -81,7 +127,7 @@ export async function GET(request: NextRequest) {
             applications_sent: 0,
             response_rate: '0%',
           }
-        : { rows: [], richRecords: [], mode: 'local-store', persistenceMode: 'read-only' }
+        : { jobs: [], rows: [], richRecords: [], mode: 'local-store', persistenceMode: 'read-only' }
     );
   }
 }
@@ -437,3 +483,4 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export const PATCH = POST;

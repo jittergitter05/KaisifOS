@@ -3,8 +3,7 @@ import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Search,
-  Radar,
-  Terminal,
+  Briefcase,
   User,
   Settings,
   Home,
@@ -15,14 +14,13 @@ import {
   Loader2,
   CheckCircle2,
   AlertTriangle,
-  BookmarkPlus,
 } from 'lucide-react';
 
 interface CommandAction {
   id: string;
   label: string;
   hint: string;
-  section: 'Navigation' | 'Operations' | 'Preferences';
+  section: 'Go to' | 'Actions' | 'Display';
   icon: React.ComponentType<{ className?: string }>;
   perform: () => void | Promise<void>;
 }
@@ -74,23 +72,23 @@ export default function CommandPalette({
     }
   }, [open]);
 
-  const triggerLiveSweep = useCallback(async () => {
+  const triggerScan = useCallback(async () => {
     setSweeping(true);
     setFeedback(null);
     try {
       const res = await fetch('/api/scout/live', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setFeedback({ ok: false, text: data?.error || `Sweep failed (HTTP ${res.status})` });
+        setFeedback({ ok: false, text: data?.error || `Scan failed (HTTP ${res.status})` });
       } else {
         setFeedback({
           ok: true,
-          text: `Swept ${data.scanned ?? 0} live roles · Added ${data.addedCount ?? 0} high-fit leads.`,
+          text: `Scanned ${data.total_fetched ?? 0} openings · Saved ${data.committed_count ?? 0} matching jobs.`,
         });
         router.refresh();
       }
     } catch {
-      setFeedback({ ok: false, text: 'Network error while running live Direct-ATS sweep.' });
+      setFeedback({ ok: false, text: 'Network error while scanning career pages.' });
     } finally {
       setSweeping(false);
     }
@@ -102,7 +100,7 @@ export default function CommandPalette({
     try {
       localStorage.setItem('career_os_theme', next);
     } catch {
-      // ignore storage quota errors
+      // ignore
     }
     document.documentElement.classList.remove('dark', 'light');
     document.documentElement.classList.add(next);
@@ -112,43 +110,21 @@ export default function CommandPalette({
   const actions: CommandAction[] = useMemo(
     () => [
       {
-        id: 'nav-tracker',
-        label: 'Pipeline Tracker & 4-Pillar Audit Ledger',
+        id: 'nav-jobs',
+        label: 'Jobs (To Review · Pipeline · Follow-Ups)',
         hint: '/admin/tracker',
-        section: 'Navigation',
-        icon: Radar,
+        section: 'Go to',
+        icon: Briefcase,
         perform: () => {
           setOpen(false);
           router.push('/admin/tracker');
         },
       },
       {
-        id: 'nav-digest',
-        label: 'Executive Scout Digest',
-        hint: '/admin/digest',
-        section: 'Navigation',
-        icon: Terminal,
-        perform: () => {
-          setOpen(false);
-          router.push('/admin/digest');
-        },
-      },
-      {
-        id: 'nav-clip',
-        label: '1-Click Job Clipper & Alert Email Parser',
-        hint: '/admin/clip',
-        section: 'Navigation',
-        icon: BookmarkPlus,
-        perform: () => {
-          setOpen(false);
-          router.push('/admin/clip');
-        },
-      },
-      {
         id: 'nav-profile',
-        label: 'Owner Profile, CV Parser & ATS Targets',
+        label: 'Profile, Resume & Career Sources',
         hint: '/admin/profile',
-        section: 'Navigation',
+        section: 'Go to',
         icon: User,
         perform: () => {
           setOpen(false);
@@ -157,9 +133,9 @@ export default function CommandPalette({
       },
       {
         id: 'nav-settings',
-        label: 'System Audit & Failover Telemetry',
+        label: 'Settings, AI Pool & Integrations',
         hint: '/admin/settings',
-        section: 'Navigation',
+        section: 'Go to',
         icon: Settings,
         perform: () => {
           setOpen(false);
@@ -168,33 +144,33 @@ export default function CommandPalette({
       },
       {
         id: 'nav-home',
-        label: 'Public Workbench & Evaluator',
-        hint: '/#evaluator',
-        section: 'Navigation',
+        label: 'Public Job Match Checker',
+        hint: '/#checker',
+        section: 'Go to',
         icon: Home,
         perform: () => {
           setOpen(false);
-          router.push('/#evaluator');
+          router.push('/#checker');
         },
       },
       {
-        id: 'op-sweep',
-        label: 'Run Live Direct-ATS & Feed Sweep',
-        hint: 'POST /api/scout/live',
-        section: 'Operations',
+        id: 'op-scan',
+        label: 'Scan Company Career Pages Now',
+        hint: 'Finds new matching roles',
+        section: 'Actions',
         icon: Play,
-        perform: triggerLiveSweep,
+        perform: triggerScan,
       },
       {
         id: 'pref-theme',
-        label: 'Toggle Light / Dark Console Theme',
-        hint: 'Alabaster / Slate',
-        section: 'Preferences',
+        label: 'Switch Light / Dark Theme',
+        hint: 'Appearance',
+        section: 'Display',
         icon: Sun,
         perform: toggleTheme,
       },
     ],
-    [router, setOpen, triggerLiveSweep, toggleTheme]
+    [router, setOpen, triggerScan, toggleTheme]
   );
 
   const filtered = useMemo(() => {
@@ -216,7 +192,7 @@ export default function CommandPalette({
       onClick={() => setOpen(false)}
       role="dialog"
       aria-modal="true"
-      aria-label="Command palette"
+      aria-label="Quick search"
     >
       <div
         className="w-full max-w-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
@@ -246,13 +222,13 @@ export default function CommandPalette({
                 filtered[activeIndex].perform();
               }
             }}
-            placeholder="Jump to module, toggle theme, or trigger ATS sweep..."
+            placeholder="Jump to Jobs, Profile, Settings, or scan career pages..."
             className="flex-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none border-0"
           />
           <button
             type="button"
             onClick={() => setOpen(false)}
-            aria-label="Close command palette"
+            aria-label="Close"
             className="text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white p-1 rounded cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
@@ -261,7 +237,7 @@ export default function CommandPalette({
 
         {feedback && (
           <div
-            className={`px-4 py-2.5 text-xs font-mono border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 ${
+            className={`px-4 py-2.5 text-xs border-b border-slate-200 dark:border-slate-800 flex items-center gap-2 ${
               feedback.ok
                 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                 : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
@@ -278,14 +254,14 @@ export default function CommandPalette({
 
         <div className="max-h-80 overflow-y-auto divide-y divide-slate-200/70 dark:divide-slate-800/60">
           {filtered.length === 0 ? (
-            <div className="py-8 text-center text-xs font-mono text-slate-500 dark:text-slate-400">
-              No matching console commands.
+            <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              No matching commands.
             </div>
           ) : (
             filtered.map((item, idx) => {
               const Icon = item.icon;
               const isSelected = idx === activeIndex;
-              const isBusy = item.id === 'op-sweep' && sweeping;
+              const isBusy = item.id === 'op-scan' && sweeping;
               return (
                 <button
                   key={item.id}
@@ -315,7 +291,7 @@ export default function CommandPalette({
                       <div className="text-xs font-medium text-slate-900 dark:text-white truncate">
                         {item.label}
                       </div>
-                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                         {item.section} · {item.hint}
                       </div>
                     </div>

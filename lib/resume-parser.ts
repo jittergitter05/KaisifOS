@@ -1,9 +1,6 @@
 import zlib from 'zlib';
-import Groq from 'groq-sdk';
-import { ThinkingLevel } from '@google/genai';
-import { getGeminiClient } from './llm';
 import { CandidateProfile, DEFAULT_ATS_COMPANIES } from './profile';
-import { parseLooseJSON } from './utils';
+import { callOpenRouterFreeJson } from './openrouter-free.js';
 
 export interface ParsedResumeParameters {
   name: string;
@@ -814,10 +811,10 @@ export async function parseResumeInput(options: {
   }
 
   const hasReadableText = extractedText.trim().length >= 40;
-  if (!hasReadableText && (!pdfBuffer || !getGeminiClient())) {
+  if (!hasReadableText) {
     throw new Error(
       pdfBuffer
-        ? 'Could not extract selectable text from this PDF (likely a scanned image or compressed font stream). Configure GEMINI_API_KEY for multimodal vision parsing or use the Paste Text tab.'
+        ? 'Could not extract selectable text from this PDF (likely a scanned image or compressed font stream). Please copy-paste your resume text into the Paste Text tab.'
         : 'Insufficient readable resume text extracted. Please paste your full resume text or upload a text-selectable PDF.'
     );
   }
@@ -942,134 +939,30 @@ Return ONLY valid JSON with these exact keys:
     };
   };
 
-  const withTimeout = <T,>(p: Promise<T>, ms: number, label: string): Promise<T> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
-      p,
-      new Promise<never>((_, rej) => {
-        timer = setTimeout(() => rej(new Error(`${label} timed out after ${ms}ms`)), ms);
-      }),
-    ]).finally(() => {
-      if (timer) clearTimeout(timer);
-    });
-  };
-
-  const ai = getGeminiClient();
-  const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-  if (ai) {
-    try {
-      const parts: Record<string, unknown>[] = [];
-      if (pdfBuffer) {
-        parts.push({
-          inlineData: {
-            mimeType: 'application/pdf',
-            data: pdfBuffer.toString('base64'),
-          },
-        });
-      }
-      parts.push({
-        text: `${schemaInstruction}\n\nRESUME TEXT CONTENT:\n${extractedText.slice(0, 12000)}`,
-      });
-
-      const response = await withTimeout(
-        ai.models.generateContent({
-          model: geminiModel,
-          contents: { parts },
-          config: {
-            responseMimeType: 'application/json',
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-          },
-        }),
-        14000,
-        'Gemini resume parser'
-      );
-      const parsedJson = parseLooseJSON<Record<string, unknown>>(response.text || '{}');
-      if (parsedJson && (parsedJson.name || parsedJson.target_roles)) {
-        return mergeWithBaseline(
-          parsedJson,
-          pdfBuffer
-            ? 'Gemini 4 Hydrogen Multimodal PDF + Deterministic AST'
-            : 'Gemini 4 Hydrogen + Deterministic AST'
-        );
-      }
-    } catch (err) {
-      warnings.push(`Gemini pass skipped: ${(err as Error).message}`);
-    }
-  }
-
   if (!hasReadableText) {
     throw new Error(
-      'Unable to read text from this scanned PDF (multimodal pass unavailable). Paste your resume text directly in the Paste Text tab.'
+      'Unable to read text from this scanned PDF. Please paste your resume text directly in the Paste Text tab.'
     );
   }
 
-  if (extractedText.trim().length > 30 && process.env.GROQ_API_KEY && !process.env.GROQ_API_KEY.startsWith('xai-')) {
-    try {
-      const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-      const completion = await withTimeout(
-        groq.chat.completions.create({
-          model: 'llama-3.3-70b-versatile',
-          messages: [
-            {
-              role: 'user',
-              content: `${schemaInstruction}\n\nRESUME TEXT:\n${extractedText.slice(0, 10000)}`,
-            },
-          ],
-          response_format: { type: 'json_object' },
-          temperature: 0.1,
-        }),
-        12000,
-        'Groq resume parser'
-      );
-      const parsedJson = parseLooseJSON<Record<string, unknown>>(completion.choices[0]?.message?.content || '{}');
-      if (parsedJson && (parsedJson.name || parsedJson.target_roles)) {
-        return mergeWithBaseline(parsedJson, 'Groq Llama 3.3 70B + Deterministic AST');
-      }
-    } catch (err) {
-      warnings.push(`Groq pass skipped: ${(err as Error).message}`);
-    }
-  }
-
   if (extractedText.trim().length > 30 && process.env.OPENROUTER_API_KEY) {
-    for (const model of [
-      'meta-llama/llama-3.3-70b-instruct:free',
-      'google/gemma-3-27b-it:free',
-      'openrouter/free',
-    ]) {
-      try {
-        const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
-            'HTTP-Referer': process.env.APP_URL || 'https://kaisifos.local',
-            'X-Title': 'KaisifOS Resume Parser',
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              {
-                role: 'user',
-                content: `${schemaInstruction}\n\nRESUME TEXT:\n${extractedText.slice(0, 10000)}`,
-              },
-            ],
-            response_format: { type: 'json_object' },
-            temperature: 0.1,
-          }),
-          signal: AbortSignal.timeout(12000),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const parsedJson = parseLooseJSON<Record<string, unknown>>(
-            data.choices?.[0]?.message?.content || '{}'
-          );
-          if (parsedJson && (parsedJson.name || parsedJson.target_roles)) {
-            return mergeWithBaseline(parsedJson, `OpenRouter ${model} + Deterministic AST`);
-          }
-        }
-      } catch (err) {
-        warnings.push(`OpenRouter (${model}) pass skipped: ${(err as Error).message}`);
-      }
+    const orResult = await callOpenRouterFreeJson<Record<string, unknown>>({
+      prompt: `${schemaInstruction}\n\nRESUME TEXT:\n${extractedText.slice(0, 10000)}`,
+      systemInstruction:
+        'Extract structured candidate profile data from the resume text and return strictly valid JSON.',
+      maxAttempts: 5,
+      timeoutMs: 12000,
+      appTitle: 'KaisifOS Resume Parser',
+      validate: (d) => Boolean(d && (d.name || d.target_roles)),
+    });
+    if (orResult.ok && orResult.data) {
+      return mergeWithBaseline(
+        orResult.data,
+        `OpenRouter Free (${orResult.modelUsed || 'auto'}) + Local Parser`
+      );
+    }
+    if (orResult.error) {
+      warnings.push(`OpenRouter free pass skipped: ${orResult.error}`);
     }
   }
 

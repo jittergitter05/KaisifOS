@@ -54,12 +54,12 @@ export async function POST(req: NextRequest) {
 
     const { username, password, quickAccess } = await req.json();
 
-    const adminUser = process.env.ADMIN_USER || DEFAULT_OPERATOR_USER;
-    const adminPass = process.env.ADMIN_PASS || DEFAULT_OPERATOR_KEY;
+    const adminUser = (process.env.ADMIN_USER || '').trim() || DEFAULT_OPERATOR_USER;
+    const adminPass = (process.env.ADMIN_PASS || '').trim() || DEFAULT_OPERATOR_KEY;
     const customConfigured = isCustomAuthConfigured();
 
-    const userStr = typeof username === 'string' ? username : '';
-    const passStr = typeof password === 'string' ? password : '';
+    const userStr = typeof username === 'string' ? username.trim() : '';
+    const passStr = typeof password === 'string' ? password.trim() : '';
 
     const isValidCredentials =
       (constantTimeEqual(userStr, adminUser) && constantTimeEqual(passStr, adminPass)) ||

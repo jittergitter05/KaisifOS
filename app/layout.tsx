@@ -13,10 +13,10 @@ import './globals.css';
 import { siteConfig } from '@/config/site';
 
 export const metadata: Metadata = {
-  title: `${siteConfig.name} — Autonomous Job Intelligence & Outreach Engine`,
+  title: `${siteConfig.name} — ${siteConfig.tagline}`,
   description: siteConfig.description,
   openGraph: {
-    title: `${siteConfig.name} — Autonomous Job Intelligence & Outreach Engine`,
+    title: `${siteConfig.name} — ${siteConfig.tagline}`,
     description: siteConfig.description,
   },
   icons: {

@@ -12,6 +12,7 @@ import {
   fetchWorkdayBoards,
   enrichThinJobDescriptions,
 } from './career-scraper';
+import { scanManagedCareerSources } from './career-sources';
 import {
   decodeAndStripHtml,
   evaluateHardEligibility,
@@ -897,11 +898,13 @@ export async function executeLiveScoutRun(options?: {
     options?.customBoards?.career_urls ||
     profile.career_urls ||
     DEFAULT_CAREER_URLS;
-  const enableInternshala = profile.enable_internshala === true;
+  const enableThirdPartyFeeds = profile.enable_third_party_feeds === true;
+  const enableInternshala = enableThirdPartyFeeds && profile.enable_internshala === true;
 
   const sourceHealth: Record<string, SourceHealthMetric> = {};
 
   const [
+    managedCareerScan,
     internshalaJobs,
     jSearchJobs,
     careerPages,
@@ -922,10 +925,21 @@ export async function executeLiveScoutRun(options?: {
     seenJobIds,
     neonStateMap,
   ] = await Promise.all([
+    timedFetch(
+      'Managed Career Pages',
+      async () => {
+        const res = await scanManagedCareerSources({ maxSources: 24 });
+        return {
+          jobs: res.jobs,
+          failedBoards: res.failedSources,
+        };
+      },
+      sourceHealth
+    ),
     enableInternshala
       ? timedFetch('Internshala', () => fetchInternshalaHyderabad(profile), sourceHealth)
       : Promise.resolve([]),
-    process.env.RAPIDAPI_KEY
+    enableThirdPartyFeeds && process.env.RAPIDAPI_KEY
       ? timedFetch('JSearch', () => fetchJSearchLive(profile), sourceHealth)
       : Promise.resolve([]),
     timedFetch('Company Career Pages', () => fetchCompanyCareerPages(careerUrls), sourceHealth),
@@ -936,12 +950,22 @@ export async function executeLiveScoutRun(options?: {
     timedFetch('SmartRecruiters', () => fetchSmartRecruitersBoards(smartRecruitersBoards), sourceHealth),
     timedFetch('Recruitee', () => fetchRecruiteeBoards(recruiteeBoards), sourceHealth),
     timedFetch('Workday ATS', () => fetchWorkdayBoards(workdayBoards), sourceHealth),
-    timedFetch('RemoteOK', () => fetchRemoteOK(remoteOkTags), sourceHealth),
-    timedFetch('Remotive', () => fetchRemotive(remotiveCategories, remotiveKeywords), sourceHealth),
-    timedFetch('Himalayas', () => fetchHimalayas(), sourceHealth),
-    timedFetch('Arbeitnow', () => fetchArbeitnow(), sourceHealth),
-    timedFetch('TheMuse', () => fetchTheMuse(), sourceHealth),
-    process.env.FREEHIRE_API_URL
+    enableThirdPartyFeeds
+      ? timedFetch('RemoteOK', () => fetchRemoteOK(remoteOkTags), sourceHealth)
+      : Promise.resolve([]),
+    enableThirdPartyFeeds
+      ? timedFetch('Remotive', () => fetchRemotive(remotiveCategories, remotiveKeywords), sourceHealth)
+      : Promise.resolve([]),
+    enableThirdPartyFeeds
+      ? timedFetch('Himalayas', () => fetchHimalayas(), sourceHealth)
+      : Promise.resolve([]),
+    enableThirdPartyFeeds
+      ? timedFetch('Arbeitnow', () => fetchArbeitnow(), sourceHealth)
+      : Promise.resolve([]),
+    enableThirdPartyFeeds
+      ? timedFetch('TheMuse', () => fetchTheMuse(), sourceHealth)
+      : Promise.resolve([]),
+    enableThirdPartyFeeds && process.env.FREEHIRE_API_URL
       ? timedFetch('FreeHire API', () => fetchFreeHireOptionalApi(), sourceHealth)
       : Promise.resolve([]),
     getAllSheetRows(),
@@ -960,8 +984,9 @@ export async function executeLiveScoutRun(options?: {
     }
   }
 
-  // Order direct Career Pages & Direct ATS first so canonical deduplication prefers official URLs
+  // Order Managed & Direct Company Career Pages + Direct ATS first so canonical deduplication prefers official URLs
   const rawCombined: RawScoutedJob[] = [
+    ...managedCareerScan,
     ...careerPages,
     ...workdayJobs,
     ...greenhouse,
@@ -1050,6 +1075,26 @@ export async function executeLiveScoutRun(options?: {
       continue;
     }
     unseen.push(job);
+  }
+
+  // Automatically drain up to 4 previously queued fallback jobs inside a normal scan
+  if (neonConfigured) {
+    const queuedRetryJobs = await getNeonJobsPendingLlmRetry(4).catch(() => []);
+    for (const q of queuedRetryJobs) {
+      if (!q.canonicalKey || batchByCanonical.has(q.canonicalKey)) continue;
+      unseen.push({
+        id: q.id,
+        canonicalKey: q.canonicalKey,
+        title: q.title,
+        company: q.company,
+        location: q.location,
+        salary: q.salary,
+        description: q.description || `${q.title} at ${q.company}`,
+        url: q.url,
+        source: q.source || 'Retry Queue',
+        sourcesSeen: q.sourcesSeen,
+      });
+    }
   }
 
   const candidateYears = profile.experience_years ?? 0;
@@ -1409,6 +1454,7 @@ export async function executeLiveScoutRun(options?: {
   }
 
   const sourcesQueried = [
+    'Managed Company Career Pages (UI-Editable)',
     'Company Career Pages (incl. Keka & Darwinbox)',
     'Workday Direct ATS',
     'Greenhouse Direct ATS',
@@ -1417,19 +1463,19 @@ export async function executeLiveScoutRun(options?: {
     'Workable Direct ATS',
     'SmartRecruiters Direct ATS',
     'Recruitee Direct ATS',
-    ...(enableInternshala ? ['Internshala Jobs'] : []),
-    'RemoteOK API',
-    'Remotive API',
-    'Himalayas API',
-    'Arbeitnow Visa Board',
-    'TheMuse Public API',
+    ...(enableThirdPartyFeeds
+      ? [
+          ...(enableInternshala ? ['Internshala Jobs'] : []),
+          'RemoteOK API',
+          'Remotive API',
+          'Himalayas API',
+          'Arbeitnow Visa Board',
+          'TheMuse Public API',
+          ...(process.env.RAPIDAPI_KEY ? ['JSearch API'] : []),
+          ...(process.env.FREEHIRE_API_URL ? ['FreeHire API Endpoint'] : []),
+        ]
+      : []),
   ];
-  if (process.env.RAPIDAPI_KEY) {
-    sourcesQueried.push('JSearch API');
-  }
-  if (process.env.FREEHIRE_API_URL) {
-    sourcesQueried.unshift('FreeHire API Endpoint');
-  }
 
   return {
     timestamp: new Date().toISOString(),
