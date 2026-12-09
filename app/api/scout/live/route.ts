@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       mode,
       scanned: summary.total_fetched,
+      total_fetched: summary.total_fetched,
       newAfterDedup: summary.new_after_dedup,
       canonicalDedupSaved: summary.canonical_dedup_saved,
       hardGateRejected: summary.hard_gate_rejected,
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest) {
       evaluatedCount: summary.evaluated_count,
       queuedForRetryCount: summary.queued_for_retry_count,
       addedCount: summary.committed_count,
+      committed_count: summary.committed_count,
       addedRoles: summary.committed_jobs.map(
         (j) => `${j.title} @ ${j.company} (${j.score}/100)`
       ),

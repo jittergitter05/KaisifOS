@@ -159,6 +159,10 @@ export async function POST(request: NextRequest) {
         typeof body.enable_internshala === 'boolean'
           ? body.enable_internshala
           : Boolean(current.enable_internshala),
+      enable_third_party_feeds:
+        typeof body.enable_third_party_feeds === 'boolean'
+          ? body.enable_third_party_feeds
+          : Boolean(current.enable_third_party_feeds),
       relocation_preference: {
         willing:
           typeof body.relocation_preference?.willing === 'boolean'

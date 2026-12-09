@@ -24,11 +24,10 @@
     "googleapis": "^173.0.0",
     "lucide-react": "^0.471.0",
     "motion": "^12.40.0",
-    "next": "14.2.3",
+    "next": "14.2.35",
     "pg": "^8.23.1",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "recharts": "^2.15.0",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
@@ -38,7 +37,7 @@
     "@types/react-dom": "^18.3.0",
     "autoprefixer": "^10.4.19",
     "eslint": "^8.57.0",
-    "eslint-config-next": "14.2.3",
+    "eslint-config-next": "14.2.35",
     "postcss": "^8.4.38",
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.3",

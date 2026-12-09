@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest } from '@/lib/auth';
+import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { evaluateJobWithFreeChain } from '@/lib/llm';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
@@ -22,6 +22,9 @@ function inferCompanyFromHost(rawUrl: string): string {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!isSameOriginRequest(req.headers)) {
+      return NextResponse.json({ error: 'Cross-origin evaluation request blocked.' }, { status: 403 });
+    }
     const cookieStore = cookies();
     const isAuthed = await isAuthorizedRequest(
       cookieStore.get('kaisifos_auth')?.value,

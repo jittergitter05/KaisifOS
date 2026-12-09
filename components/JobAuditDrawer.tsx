@@ -204,12 +204,20 @@ export default function JobAuditDrawer({
     }
   };
 
+  const escapeHtml = (input: unknown): string =>
+    String(input ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handlePrintKit = () => {
     if (!job || !applyKit) return;
-    const html = `<!doctype html><html><head><title>Apply Kit - ${job.company}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:40px auto;color:#0f172a;line-height:1.55;padding:0 20px}h1{font-size:20px;margin-bottom:4px}h2{font-size:14px;margin-top:22px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}p,li{font-size:13px}ul{padding-left:18px}</style></head><body><h1>${job.title} — ${job.company}</h1><p style="color:#64748b;margin-top:0">${job.location || ''} · Fit Score ${job.score}/100</p><h2>Tailored Summary</h2><p>${applyKit.tailored_summary}</p><h2>Resume Bullets</h2><ul>${applyKit.tailored_bullets
-      .map((b) => `<li>${b.bullet}</li>`)
-      .join('')}</ul><h2>Cover Note</h2><p><strong>${applyKit.cover_note_subject}</strong></p><p style="white-space:pre-wrap">${applyKit.cover_note_body}</p><h2>Screening Prep</h2><ul>${applyKit.screening_questions
-      .map((q) => `<li><strong>${q.question}</strong><br/>${q.star_outline}</li>`)
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';"><title>Apply Kit - ${escapeHtml(job.company)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;max-width:740px;margin:40px auto;color:#0f172a;line-height:1.55;padding:0 20px}h1{font-size:20px;margin-bottom:4px}h2{font-size:14px;margin-top:22px;border-bottom:1px solid #e2e8f0;padding-bottom:4px}p,li{font-size:13px}ul{padding-left:18px}</style></head><body><h1>${escapeHtml(job.title)} — ${escapeHtml(job.company)}</h1><p style="color:#64748b;margin-top:0">${escapeHtml(job.location || '')} · Fit Score ${escapeHtml(job.score)}/100</p><h2>Tailored Summary</h2><p>${escapeHtml(applyKit.tailored_summary)}</p><h2>Resume Bullets</h2><ul>${applyKit.tailored_bullets
+      .map((b) => `<li>${escapeHtml(b.bullet)}</li>`)
+      .join('')}</ul><h2>Cover Note</h2><p><strong>${escapeHtml(applyKit.cover_note_subject)}</strong></p><p style="white-space:pre-wrap">${escapeHtml(applyKit.cover_note_body)}</p><h2>Screening Prep</h2><ul>${applyKit.screening_questions
+      .map((q) => `<li><strong>${escapeHtml(q.question)}</strong><br/>${escapeHtml(q.star_outline)}</li>`)
       .join('')}</ul></body></html>`;
     const blob = new Blob([html], { type: 'text/html' });
     const blobUrl = URL.createObjectURL(blob);

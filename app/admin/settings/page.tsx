@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
   Check,
   Loader2,
   ArrowRight,
+  Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyToClipboardSafe } from '@/lib/utils';
@@ -68,11 +69,13 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [probingAi, setProbingAi] = useState(false);
   const [migrating, setMigrating] = useState(false);
+  const [importingFile, setImportingFile] = useState(false);
   const [togglingThirdParty, setTogglingThirdParty] = useState(false);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [devOpen, setDevOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [origin, setOrigin] = useState('https://your-site.vercel.app');
+  const historyInputRef = useRef<HTMLInputElement | null>(null);
 
   const fetchAudit = useCallback(async (liveProbe = false) => {
     if (liveProbe) setProbingAi(true);
@@ -136,6 +139,58 @@ export default function SettingsPage() {
       setBanner({ ok: false, text: 'Network error while importing from Google Sheets.' });
     } finally {
       setMigrating(false);
+    }
+  };
+
+  const handleImportHistoryFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    if (file.size > 3 * 1024 * 1024) {
+      setBanner({ ok: false, text: 'History file exceeds the 3 MB import limit.' });
+      return;
+    }
+
+    setImportingFile(true);
+    setBanner(null);
+    try {
+      const text = await file.text();
+      const isJson = file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('[') || text.trim().startsWith('{');
+      let payload: Record<string, unknown>;
+      if (isJson) {
+        const parsed = JSON.parse(text);
+        const jobs = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.jobs) ? parsed.jobs : [];
+        payload = { mode: 'json', jobs };
+      } else {
+        payload = { mode: 'csv', csvText: text };
+      }
+
+      const res = await fetch('/api/migrate/sheets-to-neon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setBanner({
+          ok: false,
+          text: data?.error || 'Could not import job history file.',
+        });
+      } else {
+        setBanner({
+          ok: true,
+          text: `Transferred ${data.imported} historical jobs into your database (${data.totalInNeon} total tracked, ${data.skipped} skipped).`,
+        });
+        await fetchAudit(false);
+      }
+    } catch {
+      setBanner({
+        ok: false,
+        text: 'Could not read that file. Export your Google Sheet as CSV (File → Download → CSV) or valid JSON.',
+      });
+    } finally {
+      setImportingFile(false);
     }
   };
 
@@ -263,6 +318,13 @@ export default function SettingsPage() {
                 ? ` · ${audit.openRouter.catalogueSize} free models cached`
                 : ''}
             </div>
+            {!audit.openRouter.configured && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
+                Note: Keys set only in GitHub Actions power scheduled daily scans. Add{' '}
+                <span className="font-mono">OPENROUTER_API_KEY</span> in Vercel Environment
+                Variables to enable live AI here too.
+              </p>
+            )}
           </div>
 
           <div>
@@ -302,7 +364,7 @@ export default function SettingsPage() {
               <strong className="font-mono tabular-nums">{audit.stats.total_tracked}</strong>{' '}
               tracked jobs and{' '}
               <strong className="font-mono tabular-nums">{audit.stats.applications_sent}</strong>{' '}
-              applications.
+              applications. Transfer older searches from Google Sheets or an exported CSV anytime.
             </p>
           </div>
 
@@ -311,7 +373,7 @@ export default function SettingsPage() {
               <Button
                 type="button"
                 onClick={handleMigrateFromSheets}
-                disabled={migrating}
+                disabled={migrating || importingFile}
                 className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
               >
                 {migrating ? (
@@ -319,13 +381,37 @@ export default function SettingsPage() {
                     <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Importing...
                   </>
                 ) : (
-                  'Import from Google Sheets'
+                  'Sync Google Sheet'
                 )}
               </Button>
             )}
+            <input
+              ref={historyInputRef}
+              type="file"
+              accept=".csv,.json,text/csv,application/json"
+              className="hidden"
+              onChange={handleImportHistoryFile}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => historyInputRef.current?.click()}
+              disabled={importingFile || migrating}
+              className="text-xs h-8"
+            >
+              {importingFile ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Transferring...
+                </>
+              ) : (
+                <>
+                  <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload History CSV
+                </>
+              )}
+            </Button>
             <Link
               href="/admin/tracker"
-              className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
+              className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 ml-auto"
             >
               Open Jobs <ArrowRight className="h-3.5 w-3.5" />
             </Link>

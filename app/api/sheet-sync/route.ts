@@ -59,9 +59,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(stats);
     }
 
-    const { rows, mode, cloudError, richRecords } = await getAllSheetRows();
+    const includeRaw = searchParams.get('includeRaw') === '1';
+    const [{ rows, mode, cloudError, richRecords }, telemetry] = await Promise.all([
+      getAllSheetRows(),
+      isNeonPostgresConfigured() ? getNeonTelemetrySummary() : Promise.resolve(null),
+    ]);
     const storageHealth = getStorageHealthInfo(cloudError);
-    const telemetry = isNeonPostgresConfigured() ? await getNeonTelemetrySummary() : null;
 
     const jobs =
       Array.isArray(richRecords) && richRecords.length > 0
@@ -108,15 +111,17 @@ export async function GET(request: NextRequest) {
             source: detectSource(r[1] || ''),
           }));
 
-    return NextResponse.json({
-      jobs,
-      rows,
-      richRecords: richRecords || [],
-      telemetry,
-      mode,
-      persistenceMode: storageHealth.storageMode,
-      cloudError,
-    });
+    return NextResponse.json(
+      {
+        jobs,
+        ...(includeRaw ? { rows, richRecords: richRecords || [] } : {}),
+        telemetry,
+        mode,
+        persistenceMode: storageHealth.storageMode,
+        cloudError,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (e) {
     console.error('[sheet-sync GET]', e);
     return NextResponse.json(
@@ -127,7 +132,8 @@ export async function GET(request: NextRequest) {
             applications_sent: 0,
             response_rate: '0%',
           }
-        : { jobs: [], rows: [], richRecords: [], mode: 'local-store', persistenceMode: 'read-only' }
+        : { jobs: [], mode: 'local-store', persistenceMode: 'read-only' },
+      { headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
@@ -156,7 +162,12 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json();
+    let body: Record<string, any>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
     const dirInfo = resolveRuntimeDataDir();
 
     if (body.action === 'batch_update' && Array.isArray(body.targets)) {

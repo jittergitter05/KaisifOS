@@ -2,11 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
-import { parseResumeInput } from '@/lib/resume-parser';
+import { parseResumeInput, ResumeInputError } from '@/lib/resume-parser';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
 import { redactSecrets } from '@/lib/utils';
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB limit
+
+function hasPdfMagicHeader(buffer: Buffer): boolean {
+  if (buffer.length < 5) return false;
+  // Allow a small leading BOM/whitespace prefix in rare generators, within first 16 bytes
+  const head = buffer.subarray(0, Math.min(16, buffer.length)).toString('ascii');
+  return head.includes('%PDF-');
+}
 
 export async function POST(req: NextRequest) {
   if (!isSameOriginRequest(req.headers)) {
@@ -44,21 +51,49 @@ export async function POST(req: NextRequest) {
       }
       const arrayBuffer = await file.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
-      const isPdf =
-        file.name.toLowerCase().endsWith('.pdf') ||
-        file.type === 'application/pdf' ||
-        buffer.slice(0, 4).toString('ascii') === '%PDF';
+      if (buffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: 'Uploaded file exceeds the 10 MB size limit.' }, { status: 413 });
+      }
+
+      const lowerName = (file.name || '').toLowerCase();
+      const claimsPdf = lowerName.endsWith('.pdf') || file.type === 'application/pdf';
+      const actualPdf = hasPdfMagicHeader(buffer);
+
+      if (claimsPdf && !actualPdf) {
+        return NextResponse.json(
+          {
+            error:
+              'This file does not appear to be a valid PDF. Export your resume as a standard text-selectable PDF or paste your resume text.',
+          },
+          { status: 400 }
+        );
+      }
+
+      if (!actualPdf && buffer.includes(0)) {
+        return NextResponse.json(
+          {
+            error:
+              'Binary files like images or Word documents cannot be read directly. Upload a text-selectable PDF, a .txt file, or paste your resume text.',
+          },
+          { status: 400 }
+        );
+      }
 
       const result = await parseResumeInput({
         sourceChannel: 'pdf_upload',
-        pdfBuffer: isPdf ? buffer : undefined,
-        rawText: isPdf ? undefined : buffer.toString('utf8'),
+        pdfBuffer: actualPdf ? buffer : undefined,
+        rawText: actualPdf ? undefined : buffer.toString('utf8').slice(0, 100000),
         currentProfile,
       });
       return NextResponse.json(result);
     }
 
-    const body = await req.json();
+    let body: Record<string, unknown>;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
     const mode = body.mode as 'pdf_upload' | 'google_drive' | 'raw_text' | undefined;
 
     if (mode === 'google_drive' || body.driveUrl) {
@@ -75,22 +110,37 @@ export async function POST(req: NextRequest) {
     }
 
     if (mode === 'pdf_upload' && body.pdfBase64) {
-      const base64Clean = String(body.pdfBase64).replace(/^data:application\/pdf;base64,/, '');
-      if (base64Clean.length > MAX_UPLOAD_BYTES * 1.37) {
+      const base64Clean = String(body.pdfBase64).replace(/^data:application\/pdf;base64,/, '').trim();
+      if (base64Clean.length > Math.ceil(MAX_UPLOAD_BYTES * 1.37)) {
         return NextResponse.json({ error: 'PDF payload exceeds the 10 MB size limit.' }, { status: 413 });
       }
       const pdfBuffer = Buffer.from(base64Clean, 'base64');
+      if (pdfBuffer.length > MAX_UPLOAD_BYTES) {
+        return NextResponse.json({ error: 'Decoded PDF payload exceeds the 10 MB size limit.' }, { status: 413 });
+      }
+      if (!hasPdfMagicHeader(pdfBuffer)) {
+        return NextResponse.json(
+          {
+            error:
+              'This upload does not contain a valid PDF header. Export your resume as a standard PDF or paste your resume text.',
+          },
+          { status: 400 }
+        );
+      }
       const result = await parseResumeInput({
         sourceChannel: 'pdf_upload',
         pdfBuffer,
-        rawText: typeof body.extractedClientText === 'string' ? body.extractedClientText : undefined,
+        rawText:
+          typeof body.extractedClientText === 'string' && body.extractedClientText.trim().length > 0
+            ? body.extractedClientText.slice(0, 100000)
+            : undefined,
         currentProfile,
       });
       return NextResponse.json(result);
     }
 
     const rawText = String(body.rawText || body.text || '').trim();
-    if (!rawText || rawText.length < 20) {
+    if (!rawText || rawText.length < 40) {
       return NextResponse.json(
         { error: 'Resume text is too short. Paste your full resume text, upload a PDF, or provide a Google Drive link.' },
         { status: 400 }
@@ -106,6 +156,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(result);
   } catch (err) {
     const safeMsg = redactSecrets((err as Error)?.message || 'Failed to parse resume parameters.', 240);
+    if (err instanceof ResumeInputError) {
+      return NextResponse.json({ error: safeMsg }, { status: err.statusCode });
+    }
     console.error('[Resume Parser API] Error:', safeMsg);
     return NextResponse.json(
       { error: safeMsg },

@@ -167,6 +167,7 @@ export default function JobsWorkspacePage() {
 
   const updateJobStage = async (job: AuditableJob, newStatus: string) => {
     const key = job.id || job.canonicalKey || String(job.rowId);
+    const prevStatus = job.status;
     setJobs((prev) =>
       prev.map((j) =>
         (j.id || j.canonicalKey || String(j.rowId)) === key ? { ...j, status: newStatus } : j
@@ -176,7 +177,7 @@ export default function JobsWorkspacePage() {
       setActiveJob({ ...activeJob, status: newStatus });
     }
     try {
-      await fetch('/api/sheet-sync', {
+      const res = await fetch('/api/sheet-sync', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -186,8 +187,23 @@ export default function JobsWorkspacePage() {
           status: newStatus,
         }),
       });
-    } catch {
-      fetchJobs();
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Could not save stage change (HTTP ${res.status}).`);
+      }
+    } catch (err) {
+      setJobs((prev) =>
+        prev.map((j) =>
+          (j.id || j.canonicalKey || String(j.rowId)) === key ? { ...j, status: prevStatus } : j
+        )
+      );
+      if (activeJob && (activeJob.id || activeJob.canonicalKey) === (job.id || job.canonicalKey)) {
+        setActiveJob({ ...activeJob, status: prevStatus });
+      }
+      setScanBanner({
+        ok: false,
+        text: (err as Error).message || 'Could not save stage update. Please retry.',
+      });
     }
   };
 
@@ -222,15 +238,26 @@ export default function JobsWorkspacePage() {
       .filter((j) => selectedIds.has(j.id || j.canonicalKey || String(j.rowId)))
       .map((j) => ({ id: j.id, canonicalKey: j.canonicalKey, rowId: j.rowId }));
     try {
-      await fetch('/api/sheet-sync', {
+      const res = await fetch('/api/sheet-sync', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'batch_update', targets, status }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Bulk update failed (HTTP ${res.status}).`);
+      }
       setSelectedIds(new Set());
+      setScanBanner({
+        ok: true,
+        text: `Updated ${targets.length} job${targets.length === 1 ? '' : 's'} to ${status}.`,
+      });
       await fetchJobs();
-    } catch {
-      // ignore
+    } catch (err) {
+      setScanBanner({
+        ok: false,
+        text: (err as Error).message || 'Could not complete bulk update.',
+      });
     }
   };
 
