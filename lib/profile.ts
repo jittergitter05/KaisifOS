@@ -58,8 +58,18 @@ export function normalizeCandidateProfile(
   const cleanStr = (val: unknown, def: string, maxLen = 160) =>
     typeof val === 'string' && val.trim().length > 0 ? val.trim().slice(0, maxLen) : def;
 
+  // Respects explicit empty string "" when user or resume parser intentionally clears a field
+  const cleanOptionalStr = (val: unknown, def: string, maxLen = 160) =>
+    typeof val === 'string' ? val.trim().slice(0, maxLen) : def;
+
   const cleanArr = (val: unknown, def: string[]) =>
     Array.isArray(val) && val.length > 0
+      ? val.map((x) => String(x).trim()).filter(Boolean)
+      : def;
+
+  // Respects explicit empty array [] so cleared or zero-metric resumes never resurrect hardcoded defaults
+  const cleanOptionalArr = (val: unknown, def: string[]) =>
+    Array.isArray(val)
       ? val.map((x) => String(x).trim()).filter(Boolean)
       : def;
 
@@ -101,8 +111,8 @@ export function normalizeCandidateProfile(
   return {
     name: cleanStr(parsed.name, base.name, 100),
     system_name: systemName,
-    email: cleanStr(parsed.email, base.email, 160),
-    portfolio: cleanStr(parsed.portfolio, base.portfolio, 240),
+    email: cleanOptionalStr(parsed.email, base.email, 160),
+    portfolio: cleanOptionalStr(parsed.portfolio, base.portfolio, 240),
     target_roles: cleanArr(parsed.target_roles, base.target_roles),
     target_cities: cleanArr(parsed.target_cities, base.target_cities),
     open_to_relocation:
@@ -122,27 +132,27 @@ export function normalizeCandidateProfile(
         typeof rawReloc?.willing === 'boolean'
           ? rawReloc.willing
           : base.relocation_preference.willing,
-      requirements: cleanArr(
+      requirements: cleanOptionalArr(
         rawReloc?.requirements,
         base.relocation_preference.requirements
       ),
-      preferred_regions: cleanArr(
+      preferred_regions: cleanOptionalArr(
         rawReloc?.preferred_regions,
         base.relocation_preference.preferred_regions
       ),
-      avoid: cleanArr(
+      avoid: cleanOptionalArr(
         rawReloc?.avoid,
         base.relocation_preference.avoid
       ),
     },
     experience_level: cleanStr(parsed.experience_level, base.experience_level, 80),
     experience_years: expYears,
-    key_metrics: cleanArr(parsed.key_metrics, base.key_metrics),
-    skills: cleanArr(parsed.skills, base.skills),
+    key_metrics: cleanOptionalArr(parsed.key_metrics, base.key_metrics),
+    skills: cleanOptionalArr(parsed.skills, base.skills),
     min_salary_lpa: minLpa,
     min_salary_usd_annual: minUsd,
-    languages: cleanArr(parsed.languages, base.languages),
-    resume_synthesizer_url: cleanStr(
+    languages: cleanOptionalArr(parsed.languages, base.languages),
+    resume_synthesizer_url: cleanOptionalStr(
       parsed.resume_synthesizer_url,
       base.resume_synthesizer_url,
       240
@@ -266,7 +276,7 @@ export async function getCandidateProfileAsync(options?: {
 export async function saveCandidateProfileAsync(
   profileInput: Partial<CandidateProfile>
 ): Promise<SaveProfileResult> {
-  const current = getCandidateProfile();
+  const current = cloudProfileCache?.profile ?? getCandidateProfile();
   const normalized = normalizeCandidateProfile(profileInput, current);
   const serialized = JSON.stringify(normalized, null, 2);
 

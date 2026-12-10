@@ -80,7 +80,7 @@ export default function JobsWorkspacePage() {
   const [addTitle, setAddTitle] = useState('');
   const [addCompany, setAddCompany] = useState('');
   const [addUrl, setAddUrl] = useState('');
-  const [addLocation, setAddLocation] = useState('Hyderabad, India');
+  const [addLocation, setAddLocation] = useState('');
   const [addDesc, setAddDesc] = useState('');
   const [addEmailFrom, setAddEmailFrom] = useState('alerts@naukri.com');
   const [addEmailSubject, setAddEmailSubject] = useState('');
@@ -366,7 +366,7 @@ export default function JobsWorkspacePage() {
               title: addTitle.trim(),
               company: addCompany.trim(),
               url: addUrl.trim(),
-              location: addLocation.trim() || 'Hyderabad, India',
+              location: addLocation.trim() || 'Not specified',
               description: addDesc.trim(),
             }
           : {

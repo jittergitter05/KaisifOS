@@ -7,6 +7,7 @@ import {
   extractTextFromPdfBufferAsync,
   isReadableResumeText,
   parseResumeInput,
+  deterministicParseResumeText,
   fetchGoogleDriveResume,
   ResumeInputError,
 } from '../lib/resume-parser';
@@ -18,7 +19,7 @@ import {
 } from '../lib/utils';
 import { isSameOriginRequest, isAuthorizedRequest } from '../lib/auth';
 import { parseHistoryCsvRows } from '../lib/sheets';
-import { FORK_PROFILE_TEMPLATES } from '../lib/profile';
+import { FORK_PROFILE_TEMPLATES, normalizeCandidateProfile } from '../lib/profile';
 import { extractJdClauses } from '../lib/jd-extractor.js';
 import {
   evaluateHardEligibility,
@@ -799,6 +800,78 @@ Product Roadmapping, PRD / Spec Writing, Product Analytics, A/B Testing, SQL, GA
     expect(drawerPage).toContain('evaluateListingFreshness');
     expect(drawerPage).toContain('Freshness guardrail');
   });
+
+  // Persona 19: Zero hardcoded leakage when parsing resumes or clearing Profile skills/metrics
+  it('Persona 19: updates core skills and verified proof metrics strictly from parsed resume with zero hardcoded fallback carryover', () => {
+    // 1. Different candidate with non-PM skills & PDF-merged long paragraph metrics
+    const differentCandidateCv = [
+      'ANANYA NAIR | Data & Analytics Engineer',
+      'ananya.nair@example.com | Bengaluru, India',
+      'EXPERIENCE',
+      'Analytics Engineer, FinPulse (Jul 2023 - Present)',
+      'Automated dbt and Snowflake ETL pipelines saving 16 hours/week across 5 finance squads. Cut warehouse query costs by 38% (₹14L annual savings) while supporting 120k daily active users. Built executive Power BI dashboards lifting weekly reporting adoption from 41% to 92%.',
+      'TECHNICAL SKILLS',
+      'Languages & Data: Python, SQL, Snowflake, dbt, Power BI, FastAPI, Docker, Stakeholder Management',
+    ].join('\n');
+
+    const parsed = deterministicParseResumeText(differentCandidateCv, FORK_PROFILE_TEMPLATES.pm_growth);
+    expect(parsed.parsed.name).toBe('Ananya Nair');
+    expect(parsed.parsed.email).toBe('ananya.nair@example.com');
+    // Must NEVER leak fallback portfolio or Smatr AI metrics/skills
+    expect(parsed.parsed.portfolio).toBe('');
+    expect(parsed.parsed.key_metrics.length).toBeGreaterThanOrEqual(2);
+    expect(parsed.parsed.key_metrics.join(' ')).toContain('38%');
+    expect(parsed.parsed.key_metrics.join(' ')).not.toContain('Smatr AI');
+    expect(parsed.parsed.key_metrics.join(' ')).not.toContain('2,000+ alumni');
+    expect(parsed.parsed.skills).toEqual(
+      expect.arrayContaining(['Python', 'SQL', 'Power BI', 'Docker', 'Snowflake'])
+    );
+    expect(parsed.parsed.skills).not.toContain('Cloudflare Workers');
+
+    // 2. Resume with zero quantified numbers returns key_metrics: [] (never silently copies old hardcoded metrics)
+    const unquantifiedCv = [
+      'Vikram Rao',
+      'vikram.rao@example.com | Pune, India',
+      'EXPERIENCE',
+      'Product Intern at DemoCorp (Jan 2025 - Jun 2025)',
+      'Worked on onboarding wireframes and collaborated with developers during sprint reviews.',
+      'SKILLS: Figma, Jira, User Research, Wireframing',
+    ].join('\n');
+
+    const unquantifiedParsed = deterministicParseResumeText(
+      unquantifiedCv,
+      FORK_PROFILE_TEMPLATES.pm_growth
+    );
+    expect(unquantifiedParsed.parsed.key_metrics).toEqual([]);
+    expect(unquantifiedParsed.warnings.some((w) => /quantified proof metrics/i.test(w))).toBe(true);
+    expect(unquantifiedParsed.parsed.skills).toEqual(expect.arrayContaining(['Figma']));
+    expect(unquantifiedParsed.parsed.skills).not.toContain('Cloudflare Workers');
+
+    // 3. normalizeCandidateProfile respects explicit empty arrays & strings instead of resurrecting hardcoded defaults
+    const cleared = normalizeCandidateProfile(
+      {
+        name: 'Vikram Rao',
+        email: '',
+        portfolio: '',
+        key_metrics: [],
+        skills: [],
+      },
+      FORK_PROFILE_TEMPLATES.pm_growth
+    );
+    expect(cleared.key_metrics).toEqual([]);
+    expect(cleared.skills).toEqual([]);
+    expect(cleared.portfolio).toBe('');
+    expect(cleared.email).toBe('');
+
+    // 4. Profile page auto-saves parsed resume fields and preserves identity on role preset switch
+    const profilePage = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/profile/page.tsx'),
+      'utf8'
+    );
+    expect(profilePage).toContain('applyParsedResume');
+    expect(profilePage).toContain('await saveProfile(nextProfile, summaryText)');
+  });
 });
+
 
 

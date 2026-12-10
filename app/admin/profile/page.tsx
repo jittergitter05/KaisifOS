@@ -138,11 +138,11 @@ export default function ProfileWorkspacePage() {
     ]).finally(() => setLoading(false));
   }, [loadSources]);
 
-  const saveProfile = async (overrideProfile?: CandidateProfile) => {
+  const saveProfile = async (overrideProfile?: CandidateProfile, customNotice?: string) => {
     const base = overrideProfile || profile;
-    if (!base) return;
+    if (!base) return false;
     setSaving(true);
-    setNotice(null);
+    if (!customNotice) setNotice(null);
     try {
       const payload: CandidateProfile = overrideProfile || {
         ...base,
@@ -175,12 +175,67 @@ export default function ProfileWorkspacePage() {
       }
       if (data?.profile) hydrateFields(data.profile, false);
       else setHasUnsavedChanges(false);
-      setNotice({ ok: true, text: 'Profile saved.' });
+      setNotice({ ok: true, text: customNotice || 'Profile saved.' });
+      return true;
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message || 'Could not save profile.' });
+      return false;
     } finally {
       setSaving(false);
     }
+  };
+
+  const applyParsedResume = async (
+    parsed: Partial<CandidateProfile>,
+    diagnostics?: { engine_used?: string; warnings?: string[] },
+    engineFallback?: string
+  ) => {
+    if (!profile) return;
+    const extractedSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
+    const extractedMetrics = Array.isArray(parsed.key_metrics) ? parsed.key_metrics : [];
+    const extractedRoles =
+      Array.isArray(parsed.target_roles) && parsed.target_roles.length > 0
+        ? parsed.target_roles
+        : profile.target_roles;
+    const extractedCities =
+      Array.isArray(parsed.target_cities) && parsed.target_cities.length > 0
+        ? parsed.target_cities
+        : profile.target_cities;
+
+    const nextProfile: CandidateProfile = {
+      ...profile,
+      name: parsed.name || profile.name,
+      email: typeof parsed.email === 'string' ? parsed.email : profile.email,
+      portfolio: typeof parsed.portfolio === 'string' ? parsed.portfolio : '',
+      experience_years:
+        typeof parsed.experience_years === 'number'
+          ? parsed.experience_years
+          : profile.experience_years,
+      experience_level: parsed.experience_level || profile.experience_level,
+      target_roles: extractedRoles,
+      target_cities: extractedCities,
+      skills: extractedSkills,
+      key_metrics: extractedMetrics,
+      languages:
+        Array.isArray(parsed.languages) && parsed.languages.length > 0
+          ? parsed.languages
+          : profile.languages,
+      min_salary_lpa: parsed.min_salary_lpa || profile.min_salary_lpa,
+      min_salary_usd_annual: parsed.min_salary_usd_annual || profile.min_salary_usd_annual,
+    };
+
+    // Immediately reflect extracted skills & proof metrics in the editor
+    hydrateFields(nextProfile, true);
+
+    const engineName = diagnostics?.engine_used || engineFallback || 'parser';
+    const warnNote =
+      Array.isArray(diagnostics?.warnings) && diagnostics.warnings.length > 0
+        ? ` Note: ${diagnostics.warnings[0]}`
+        : '';
+    const summaryText = `Extracted & saved from resume (${engineName}): ${extractedMetrics.length} proof metric${extractedMetrics.length === 1 ? '' : 's'}, ${extractedSkills.length} core skill${extractedSkills.length === 1 ? '' : 's'}, and ${extractedRoles.length} target role${extractedRoles.length === 1 ? '' : 's'}.${warnNote}`;
+
+    // Persist immediately so Jobs, Resume Studio, and Apply Kits stay in sync without stale defaults
+    await saveProfile(nextProfile, summaryText);
   };
 
   const handleResumeFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,14 +261,7 @@ export default function ProfileWorkspacePage() {
             : `Could not parse resume PDF (HTTP ${res.status}).`;
         throw new Error(data?.error || fallbackMsg);
       }
-      if (profile) {
-        hydrateFields({ ...profile, ...data.parsed }, true);
-      }
-      const engineName = data.diagnostics?.engine_used || data.engine || 'parser';
-      setNotice({
-        ok: true,
-        text: `Extracted resume details (${engineName}). Review below and click Save Changes.`,
-      });
+      await applyParsedResume(data.parsed, data.diagnostics, data.engine);
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
     } finally {
@@ -249,14 +297,7 @@ export default function ProfileWorkspacePage() {
             : `Could not parse resume (HTTP ${res.status}).`;
         throw new Error(data?.error || fallbackMsg);
       }
-      if (profile) {
-        hydrateFields({ ...profile, ...data.parsed }, true);
-      }
-      const engineName = data.diagnostics?.engine_used || data.engine || 'parser';
-      setNotice({
-        ok: true,
-        text: `Extracted resume details (${engineName}). Review below and click Save Changes.`,
-      });
+      await applyParsedResume(data.parsed, data.diagnostics, data.engine);
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
     } finally {
@@ -465,8 +506,8 @@ export default function ProfileWorkspacePage() {
                   detail: 'Uses OpenRouter free models with an offline parser safety net.',
                 },
                 {
-                  label: 'Filling your profile fields for review',
-                  detail: 'Nothing is overwritten in your database until you click Save Changes.',
+                  label: 'Updating & saving your profile fields',
+                  detail: 'Replaces verified metrics and core skills strictly from this resume.',
                 },
               ]
             : [
@@ -479,8 +520,8 @@ export default function ProfileWorkspacePage() {
                   detail: 'Uses OpenRouter free models with an offline parser safety net.',
                 },
                 {
-                  label: 'Filling your profile fields for review',
-                  detail: 'Nothing is overwritten in your database until you click Save Changes.',
+                  label: 'Updating & saving your profile fields',
+                  detail: 'Replaces verified metrics and core skills strictly from this resume.',
                 },
               ]
         }
@@ -635,9 +676,27 @@ export default function ProfileWorkspacePage() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Verified Proof Metrics (one per line)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Verified Proof Metrics (one per line ·{' '}
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {metricsText.split('\n').map((s) => s.trim()).filter(Boolean).length}
+                  </span>
+                  )
+                </label>
+                {metricsText.trim().length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMetricsText('');
+                      setHasUnsavedChanges(true);
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
               <textarea
                 rows={5}
                 value={metricsText}
@@ -645,14 +704,33 @@ export default function ProfileWorkspacePage() {
                   setMetricsText(e.target.value);
                   setHasUnsavedChanges(true);
                 }}
+                placeholder="Upload your resume above to auto-extract quantified achievements, or enter one metric per line (e.g. Increased checkout conversion by 18% across 25k users)."
                 className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Core Skills (comma-separated)
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Core Skills (comma-separated ·{' '}
+                  <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                    {skillsText.split(/[,\n]/).map((s) => s.trim()).filter(Boolean).length}
+                  </span>
+                  )
+                </label>
+                {skillsText.trim().length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSkillsText('');
+                      setHasUnsavedChanges(true);
+                    }}
+                    className="text-[11px] text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
               <textarea
                 rows={3}
                 value={skillsText}
@@ -660,6 +738,7 @@ export default function ProfileWorkspacePage() {
                   setSkillsText(e.target.value);
                   setHasUnsavedChanges(true);
                 }}
+                placeholder="Upload your resume above to auto-populate skills from your Skills & Experience sections, or enter comma-separated skills."
                 className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -802,14 +881,42 @@ export default function ProfileWorkspacePage() {
               Quick-Start Role Presets
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Switching a preset updates your role titles and sample profile fields. Click Save Changes afterward to keep it.
+              Updates target job titles, salary floors, and city focus while keeping your own name,
+              resume metrics, and core skills intact. Click Save Changes afterward to keep it.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
               {PROFILE_PRESET_METADATA.map((meta) => (
                 <button
                   key={meta.key}
                   type="button"
-                  onClick={() => hydrateFields(FORK_PROFILE_TEMPLATES[meta.key], true)}
+                  onClick={() => {
+                    const tpl = FORK_PROFILE_TEMPLATES[meta.key];
+                    if (meta.key === 'blank_fork') {
+                      hydrateFields(
+                        {
+                          ...tpl,
+                          name: profile.name || tpl.name,
+                          email: profile.email || '',
+                        },
+                        true
+                      );
+                    } else {
+                      hydrateFields(
+                        {
+                          ...profile,
+                          target_roles: tpl.target_roles,
+                          target_cities: tpl.target_cities,
+                          open_to_relocation: tpl.open_to_relocation,
+                          relocation_preference: tpl.relocation_preference,
+                          min_salary_lpa: tpl.min_salary_lpa,
+                          min_salary_usd_annual: tpl.min_salary_usd_annual,
+                          experience_level: tpl.experience_level,
+                          experience_years: tpl.experience_years,
+                        },
+                        true
+                      );
+                    }
+                  }}
                   className="text-left p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">

@@ -645,7 +645,7 @@ export function extractWorkdayCxsJobs(
       const applyUrl = `${origin}/${encodeURIComponent(site)}${extPath}`;
       const postedOn = item.postedOn ? `Posted: ${String(item.postedOn)}. ` : '';
       const bulletFields = Array.isArray(item.bulletFields) ? item.bulletFields.join(' · ') : '';
-      const loc = String(item.locationsText || 'Hyderabad / India').trim();
+      const loc = String(item.locationsText || 'Not specified').trim();
       return {
         id: `workday_${tenant}_${stableShortHash(`${tenant}::${site}::${extPath}`)}`,
         title: String(item.title).trim(),
@@ -801,7 +801,7 @@ export function extractKekaOrDarwinboxJobs(
       if (/\b(home|about|contact|privacy|terms|careers)\b/i.test(title)) continue;
       const windowSlice = html.slice(Math.max(0, (match.index ?? 0) - 120), (match.index ?? 0) + 520);
       const locMatch = windowSlice.match(/"(?:location|city|locationName)"\s*:\s*"([^"]{2,60})"/i);
-      const loc = locMatch?.[1]?.trim() || 'Hyderabad / India';
+      const loc = locMatch?.[1]?.trim() || 'Not specified';
       let url = baseUrl;
       if (/^https?:\/\//i.test(ref)) {
         url = ref;
@@ -857,7 +857,7 @@ export function extractKekaOrDarwinboxJobs(
       id: `career_${stableShortHash(absUrl)}`,
       title: label,
       company,
-      location: cityMatch ? cityMatch[1] : 'Hyderabad / India',
+      location: cityMatch ? cityMatch[1] : 'Not specified',
       salary: isDarwinbox ? 'Darwinbox Portal' : 'Keka Portal',
       description: `${label} opening listed on ${company} official portal (${absUrl}).`,
       url: absUrl,

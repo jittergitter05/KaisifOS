@@ -88,7 +88,7 @@ export default function ClipJobPage() {
   const [mode, setMode] = useState<'job_form' | 'email_alert'>('job_form');
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
-  const [location, setLocation] = useState('Hyderabad, India');
+  const [location, setLocation] = useState('');
   const [salary, setSalary] = useState('Not listed');
   const [url, setUrl] = useState('');
   const [source, setSource] = useState('');
@@ -178,7 +178,7 @@ export default function ClipJobPage() {
               forceRescore,
               title: title.trim(),
               company: company.trim() || inferCompanyFromUrl(url) || 'Target Company',
-              location: location.trim() || 'Hyderabad / India',
+              location: location.trim() || 'Not specified',
               salary: salary.trim() || 'Not listed',
               url: url.trim(),
               source: source.trim() || undefined,
@@ -221,7 +221,7 @@ export default function ClipJobPage() {
   const resetForm = () => {
     setTitle('');
     setCompany('');
-    setLocation('Hyderabad, India');
+    setLocation('');
     setSalary('Not listed');
     setUrl('');
     setSource('');

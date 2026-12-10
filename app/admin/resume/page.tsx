@@ -323,28 +323,26 @@ export default function ResumeStudioPage() {
       const currentProfile = currentRes.ok ? await currentRes.json() : {};
       const p = activeResume.parsed;
 
+      const syncedSkills = Array.isArray(p.skills) ? p.skills : [];
+      const syncedMetrics = Array.isArray(p.key_metrics) ? p.key_metrics : [];
+      const syncedRoles =
+        Array.isArray(p.target_roles) && p.target_roles.length > 0
+          ? p.target_roles
+          : currentProfile.target_roles;
+
       const merged = {
         ...currentProfile,
         name: p.name || currentProfile.name,
-        email: p.email || currentProfile.email,
-        portfolio: p.portfolio || currentProfile.portfolio,
+        email: typeof p.email === 'string' && p.email ? p.email : currentProfile.email,
+        portfolio: typeof p.portfolio === 'string' ? p.portfolio : '',
         experience_years:
           typeof p.experience_years === 'number'
             ? p.experience_years
             : currentProfile.experience_years,
         experience_level: p.experience_level || currentProfile.experience_level,
-        target_roles:
-          Array.isArray(p.target_roles) && p.target_roles.length > 0
-            ? p.target_roles
-            : currentProfile.target_roles,
-        skills:
-          Array.isArray(p.skills) && p.skills.length > 0
-            ? p.skills
-            : currentProfile.skills,
-        key_metrics:
-          Array.isArray(p.key_metrics) && p.key_metrics.length > 0
-            ? p.key_metrics
-            : currentProfile.key_metrics,
+        target_roles: syncedRoles,
+        skills: syncedSkills,
+        key_metrics: syncedMetrics,
         target_cities:
           Array.isArray(p.target_cities) && p.target_cities.length > 0
             ? p.target_cities
@@ -365,7 +363,7 @@ export default function ResumeStudioPage() {
       }
       setBanner({
         type: 'ok',
-        text: `Synced "${activeResume.label}" to your active Profile. Career Page Scans and Apply Kits now score against this resume.`,
+        text: `Synced "${activeResume.label}" to your active Profile (${syncedMetrics.length} proof metrics · ${syncedSkills.length} core skills · ${syncedRoles.length} target roles).`,
       });
     } catch {
       setBanner({ type: 'err', text: 'Network error while syncing to Profile.' });

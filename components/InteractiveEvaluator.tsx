@@ -94,11 +94,17 @@ function buildPreviewResult(
   name: string,
   metric1: string,
   metric2: string,
-  portfolio: string
+  portfolio: string,
+  skills: string[],
+  roles: string[],
+  cities: string[]
 ): EvaluationResult {
   const m1Clause = formatMetricClause(metric1);
   const m2Clause = formatMetricClause(metric2);
   const portfolioLine = portfolio ? `\nPortfolio: ${portfolio}\n` : '\n';
+  const previewSkills = skills.length > 0 ? skills.slice(0, 4) : ['Add skills in Profile'];
+  const primaryRole = roles[0] || EXAMPLES[0].title;
+  const primaryCity = cities[0] || 'Remote';
   return {
     score: 92,
     subscores: {
@@ -111,19 +117,19 @@ function buildPreviewResult(
       salary_match: 14,
       relocation_bonus: 0,
     },
-    matched_skills: ['Product Marketing', 'Growth Marketing', 'SEO', 'GA4'],
+    matched_skills: previewSkills,
     missing_skills: ['Enterprise HRIS'],
     match_reasons: [
-      'Direct match with Associate Product Manager & Growth track (36/40 Role)',
-      'Strong overlap with GA4, SEO, and growth analytics (27/30 Skill)',
-      'Entry-level scope and Hyderabad hybrid location match your preferences (15/15 Seniority · 14/15 Location & Pay)',
+      `Aligned with your target role track (${primaryRole}) (36/40 Role)`,
+      `Grounded in your active profile skills: ${previewSkills.join(', ')} (27/30 Skill)`,
+      `Evaluates seniority, pay floor, and ${primaryCity} / remote fit automatically (15/15 Seniority · 14/15 Location & Pay)`,
     ],
-    gap: 'Highlight a concrete onboarding or activation experiment during screening.',
-    dm_draft: `Hi ${EXAMPLES[0].company} team — I saw the ${EXAMPLES[0].title} opening in Hyderabad and wanted to reach out directly. Recently I ${m1Clause} and ${m2Clause}. I'd love to bring that same execution speed to your team.`,
+    gap: 'Click Check Fit to run a live score against your saved profile and full JD clauses.',
+    dm_draft: `Hi ${EXAMPLES[0].company} team — I saw the ${EXAMPLES[0].title} opening and wanted to reach out directly. Recently I ${m1Clause} and ${m2Clause}. I'd love to bring that same execution speed to your team.`,
     cold_email_subject: `${EXAMPLES[0].title} @ ${EXAMPLES[0].company}`,
     cold_email_body: `Hi ${EXAMPLES[0].company} team,\n\nI'm ${name}, applying for the ${EXAMPLES[0].title} role.\n\nA couple of relevant outcomes:\n• ${metric1}\n• ${metric2}${portfolioLine}\nBest,\n${name}`,
     resume_angle: `Lead with "${metric1}" and "${metric2}"`,
-    relocation_note: 'Matches target city (Hyderabad)',
+    relocation_note: `Target hub: ${primaryCity}`,
     engine_used: 'Sample preview — click Check Fit for a live score',
   };
 }
@@ -132,17 +138,26 @@ export default function InteractiveEvaluator({
   onRoleCommitted,
   ownerName: initialOwnerName,
   ownerMetrics: initialMetrics,
+  ownerSkills: initialSkills,
+  ownerRoles: initialRoles,
+  ownerCities: initialCities,
   ownerPortfolio: initialPortfolio,
 }: {
   onRoleCommitted?: () => void;
   ownerName?: string;
   ownerMetrics?: string[];
+  ownerSkills?: string[];
+  ownerRoles?: string[];
+  ownerCities?: string[];
   ownerPortfolio?: string;
 }) {
-  const [ownerName] = useState(initialOwnerName || 'Candidate');
-  const [topMetric] = useState(initialMetrics?.[0] || DEFAULT_METRIC_1);
-  const [secondMetric] = useState(initialMetrics?.[1] || DEFAULT_METRIC_2);
-  const [portfolioUrl] = useState(initialPortfolio || '');
+  const ownerName = initialOwnerName || 'Candidate';
+  const topMetric = initialMetrics?.[0] || DEFAULT_METRIC_1;
+  const secondMetric = initialMetrics?.[1] || DEFAULT_METRIC_2;
+  const portfolioUrl = initialPortfolio || '';
+  const ownerSkills = initialSkills || [];
+  const ownerRoles = initialRoles || [];
+  const ownerCities = initialCities || [];
 
   const [activeExample, setActiveExample] = useState<number | null>(0);
   const [jobUrl, setJobUrl] = useState('');
@@ -168,14 +183,36 @@ export default function InteractiveEvaluator({
   const hasEvaluatedRef = useRef(false);
 
   const [result, setResult] = useState<EvaluationResult>(() =>
-    buildPreviewResult(ownerName, topMetric, secondMetric, portfolioUrl)
+    buildPreviewResult(
+      ownerName,
+      topMetric,
+      secondMetric,
+      portfolioUrl,
+      ownerSkills,
+      ownerRoles,
+      ownerCities
+    )
   );
+
+  const skillsKey = ownerSkills.join('|');
+  const rolesKey = ownerRoles.join('|');
+  const citiesKey = ownerCities.join('|');
 
   useEffect(() => {
     if (!hasEvaluatedRef.current) {
-      setResult(buildPreviewResult(ownerName, topMetric, secondMetric, portfolioUrl));
+      setResult(
+        buildPreviewResult(
+          ownerName,
+          topMetric,
+          secondMetric,
+          portfolioUrl,
+          skillsKey ? skillsKey.split('|') : [],
+          rolesKey ? rolesKey.split('|') : [],
+          citiesKey ? citiesKey.split('|') : []
+        )
+      );
     }
-  }, [ownerName, topMetric, secondMetric, portfolioUrl]);
+  }, [ownerName, topMetric, secondMetric, portfolioUrl, skillsKey, rolesKey, citiesKey]);
 
   const applyExample = (idx: number) => {
     const ex = EXAMPLES[idx];

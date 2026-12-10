@@ -96,7 +96,11 @@ export default async function Home() {
                   <span aria-hidden="true">·</span>
                   <span>{profile.experience_level}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{(profile.target_cities || ['Hyderabad']).join(', ')}</span>
+                  <span>
+                    {profile.target_cities && profile.target_cities.length > 0
+                      ? profile.target_cities.join(', ')
+                      : 'Remote'}
+                  </span>
                 </div>
 
                 <h1
@@ -157,14 +161,18 @@ export default async function Home() {
                   <div>
                     <div className="text-slate-500 dark:text-slate-400 mb-1">Core Skills</div>
                     <div className="text-slate-700 dark:text-slate-300 leading-relaxed">
-                      {publicSkills.slice(0, 8).join(' · ')}
+                      {publicSkills.length > 0
+                        ? publicSkills.slice(0, 8).join(' · ')
+                        : 'Upload your resume in Profile to extract your core skills.'}
                     </div>
                   </div>
                   <div>
                     <div className="text-slate-500 dark:text-slate-400 mb-1">Location Focus</div>
                     <div className="text-slate-800 dark:text-slate-200">
-                      {(profile.target_cities || ['Hyderabad']).join(', ')}
-                      {profile.open_to_relocation ? ' · Open to relocation' : ' · Local or India-remote'}
+                      {profile.target_cities && profile.target_cities.length > 0
+                        ? profile.target_cities.join(', ')
+                        : 'Remote'}
+                      {profile.open_to_relocation ? ' · Open to relocation' : ' · Strict target hub / Remote'}
                     </div>
                   </div>
                 </div>
@@ -208,6 +216,9 @@ export default async function Home() {
           <InteractiveEvaluator
             ownerName={publicOwnerName}
             ownerMetrics={publicMetrics}
+            ownerSkills={publicSkills}
+            ownerRoles={publicRoles}
+            ownerCities={profile.target_cities || []}
             ownerPortfolio={publicPortfolio}
           />
         </section>
@@ -255,18 +266,32 @@ export default async function Home() {
           </div>
 
           <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="divide-y divide-slate-200 dark:divide-slate-800">
-              {publicMetrics.map((metric: string, idx: number) => (
-                <div key={idx} className="px-6 py-3.5 flex items-baseline gap-4 text-xs">
-                  <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
-                    0{idx + 1}
-                  </span>
-                  <span className="text-slate-800 dark:text-slate-200 leading-relaxed">
-                    {metric}
-                  </span>
-                </div>
-              ))}
-            </div>
+            {publicMetrics.length > 0 ? (
+              <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                {publicMetrics.map((metric: string, idx: number) => (
+                  <div key={idx} className="px-6 py-3.5 flex items-baseline gap-4 text-xs">
+                    <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+                      0{idx + 1}
+                    </span>
+                    <span className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                      {metric}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="px-6 py-5 flex items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+                <span>
+                  No verified proof metrics saved yet. Upload your resume to extract your real quantified achievements.
+                </span>
+                <Link
+                  href="/admin/profile"
+                  className="font-medium text-emerald-600 dark:text-emerald-400 hover:underline shrink-0"
+                >
+                  Upload Resume
+                </Link>
+              </div>
+            )}
           </div>
         </section>
       </main>

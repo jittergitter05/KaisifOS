@@ -107,9 +107,9 @@ export async function POST(req: NextRequest) {
     }
 
     const job = {
-      title: title || 'Associate Product Manager',
+      title: title || 'Open Role',
       company: company || 'Target Company',
-      location: location || 'Hyderabad / Remote',
+      location: location || '',
       salary: salary || 'Not listed',
       description,
       postedAt,

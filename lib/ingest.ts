@@ -125,7 +125,7 @@ export function parseAlertEmailToJobs(
     const rawUrl = String(obj.url || obj.applyUrl || '').trim();
     const urlCheck = rawUrl ? validateSafePublicUrl(rawUrl, { allowLocalDev: false }) : { ok: false };
     const safeUrl = urlCheck.ok && urlCheck.url ? urlCheck.url.toString() : '';
-    const location = decodeAndStripHtml(String(obj.location || 'Hyderabad / India')).trim().slice(0, 120);
+    const location = decodeAndStripHtml(String(obj.location || 'Not specified')).trim().slice(0, 120);
     const salary = decodeAndStripHtml(String(obj.salary || 'Not listed')).trim().slice(0, 80);
     const description = decodeAndStripHtml(
       String(obj.description || `${title} at ${company} (${location}).`)
