@@ -145,7 +145,11 @@ export default function JobsWorkspacePage() {
         return (
           j.title.toLowerCase().includes(q) ||
           j.company.toLowerCase().includes(q) ||
-          (j.location || '').toLowerCase().includes(q)
+          (j.location || '').toLowerCase().includes(q) ||
+          (j.salary || '').toLowerCase().includes(q) ||
+          (j.jdClauses?.verifiedLocation || '').toLowerCase().includes(q) ||
+          (j.jdClauses?.verifiedSalary || '').toLowerCase().includes(q) ||
+          (j.jdClauses?.expectedSkills || []).some((s) => s.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => (b.score || 0) - (a.score || 0));
@@ -554,9 +558,33 @@ export default function JobsWorkspacePage() {
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate pl-8">
                             {job.company}
-                            {job.location ? ` · ${job.location}` : ''} ·{' '}
+                            {(job.jdClauses?.verifiedLocation || job.location)
+                              ? ` · ${job.jdClauses?.verifiedLocation || job.location}`
+                              : ''}
+                            {job.jdClauses?.verifiedSalary
+                              ? ` · ${job.jdClauses.verifiedSalary}`
+                              : ''}
+                            {job.jdClauses?.requiredExperience
+                              ? ` · ${job.jdClauses.requiredExperience}`
+                              : ''}
+                            {' · '}
                             <span className="font-mono tabular-nums">{job.date}</span>
                           </div>
+                          {(job.jdClauses?.locationMismatch ||
+                            (job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0)) && (
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                              {job.jdClauses?.locationMismatch && (
+                                <span className="text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3" /> JD location mismatch
+                                </span>
+                              )}
+                              {job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0 && (
+                                <span className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                  Skills: {job.jdClauses.expectedSkills.slice(0, 4).join(' · ')}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </button>
 
                         <div className="flex items-center gap-2 shrink-0 pl-8 sm:pl-0">
@@ -604,7 +632,7 @@ export default function JobsWorkspacePage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search title, company, or city..."
+                    placeholder="Search role, company, city, salary, or skill..."
                     className="w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -697,8 +725,18 @@ export default function JobsWorkspacePage() {
                                   </div>
                                   <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">
                                     {job.company}
-                                    {job.location ? ` · ${job.location}` : ''}
+                                    {(job.jdClauses?.verifiedLocation || job.location)
+                                      ? ` · ${job.jdClauses?.verifiedLocation || job.location}`
+                                      : ''}
+                                    {job.jdClauses?.verifiedSalary
+                                      ? ` · ${job.jdClauses.verifiedSalary}`
+                                      : ''}
                                   </div>
+                                  {job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0 && (
+                                    <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate mt-0.5">
+                                      {job.jdClauses.expectedSkills.slice(0, 3).join(' · ')}
+                                    </div>
+                                  )}
                                 </button>
                               </td>
                               <td className="py-3 px-3">

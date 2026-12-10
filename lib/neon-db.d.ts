@@ -1,4 +1,5 @@
 import type { CandidateProfile } from './profile-presets';
+import type { JdClauses } from './jd-extractor';
 
 export interface NeonSourceRef {
   source: string;
@@ -40,6 +41,8 @@ export interface NeonPipelineJob {
   evaluationStatus: string;
   needsLlmRetry: boolean;
   sourcesSeen: NeonSourceRef[];
+  subscores?: Record<string, unknown>;
+  jdClauses?: JdClauses;
   appliedAt?: string | null;
   lastFollowUpAt?: string | null;
   followUpCount?: number;
@@ -73,6 +76,7 @@ export interface NeonJobUpsertInput {
   emailDraft?: string;
   resumeAngle?: string;
   subscores?: Record<string, unknown>;
+  jdClauses?: JdClauses;
 }
 
 export interface NeonScoutRunTelemetry {

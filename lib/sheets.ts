@@ -13,6 +13,8 @@ import {
   getNeonTelemetrySummary,
 } from './neon-db.js';
 
+import type { JdClauses } from './jd-extractor.js';
+
 export {
   isNeonPostgresConfigured,
   getNeonPipelineJobs,
@@ -48,6 +50,9 @@ export interface StoredJobRecord {
   followUpCount?: number;
   lastReplySummary?: string;
   lastReplyClassification?: string;
+  descriptionSnippet?: string;
+  subscores?: Record<string, unknown>;
+  jdClauses?: JdClauses;
 }
 
 export type RuntimeStorageMode = 'custom-dir' | 'local-disk' | 'ephemeral-tmp' | 'read-only';
@@ -929,6 +934,9 @@ export function appendLocalJobRecordDetailed(record: StoredJobRecord): {
         needsLlmRetry:
           record.needsLlmRetry !== undefined ? Boolean(record.needsLlmRetry) : Boolean(prev.needsLlmRetry),
         sourcesSeen: Array.from(mergedMap.values()),
+        descriptionSnippet: record.descriptionSnippet || prev.descriptionSnippet,
+        subscores: record.subscores || prev.subscores,
+        jdClauses: record.jdClauses || prev.jdClauses,
         date: prev.date || record.date || new Date().toISOString().split('T')[0],
       };
     } else {
@@ -1003,6 +1011,9 @@ export async function getAllSheetRows(): Promise<{
           followUpCount: j.followUpCount,
           lastReplySummary: j.lastReplySummary,
           lastReplyClassification: j.lastReplyClassification,
+          descriptionSnippet: j.descriptionSnippet,
+          subscores: j.subscores,
+          jdClauses: j.jdClauses,
         }));
         const dataRows = richRecords.map((item) => [
           item.date || new Date().toISOString().split('T')[0],
@@ -1054,6 +1065,9 @@ export async function getAllSheetRows(): Promise<{
                 followUpCount: j.followUpCount,
                 lastReplySummary: j.lastReplySummary,
                 lastReplyClassification: j.lastReplyClassification,
+                descriptionSnippet: j.descriptionSnippet,
+                subscores: j.subscores,
+                jdClauses: j.jdClauses,
               }));
               const dataRows = richRecords.map((item) => [
                 item.date || new Date().toISOString().split('T')[0],

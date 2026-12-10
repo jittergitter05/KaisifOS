@@ -1086,14 +1086,54 @@ export async function fetchCompanyCareerPages(careerUrls: string[]): Promise<Car
  * Enriches candidate jobs that only carry short stub descriptions (e.g. career anchors or feed summaries)
  * by fetching their SSRF-validated public apply/detail page HTML and extracting Schema.org JSON-LD or main text.
  */
-export async function enrichThinJobDescriptions<T extends { description: string; url: string; company: string }>(
+export async function enrichThinJobDescriptions<
+  T extends { description: string; url: string; company: string; title?: string; location?: string; salary?: string }
+>(
   jobs: T[],
   maxFetches = 14
 ): Promise<T[]> {
+  const { extractJdClauses } = await import('./jd-extractor');
+  const isVagueLocation = (loc?: string) =>
+    !loc ||
+    /^(?:not specified|direct career portal|direct ats|flexible|remote\s*\/\s*hybrid|hybrid\s*\/\s*on-?site|india\s*\/\s*remote|remote\s*\/\s*global|hyderabad\s*\/\s*india)$/i.test(
+      loc.trim()
+    );
+  const isVagueSalary = (sal?: string) =>
+    !sal ||
+    /^(?:not listed|not specified|direct ats band|direct career page|direct workday ats|competitive|standard|alert feed|keka portal|darwinbox portal)$/i.test(
+      sal.trim()
+    );
+
+  const backfillFromJd = (job: T) => {
+    const clauses = extractJdClauses({
+      title: job.title || '',
+      location: job.location || '',
+      salary: job.salary || '',
+      description: job.description || '',
+    });
+    if (
+      clauses.verifiedLocation &&
+      clauses.verifiedLocation !== 'Unspecified' &&
+      (isVagueLocation(job.location) || clauses.locationMismatch)
+    ) {
+      job.location = clauses.verifiedLocation;
+    }
+    if (
+      clauses.verifiedSalary &&
+      clauses.verifiedSalary !== 'Not disclosed in JD' &&
+      isVagueSalary(job.salary)
+    ) {
+      job.salary = clauses.verifiedSalary;
+    }
+  };
+
   let remaining = maxFetches;
   await Promise.all(
     jobs.map(async (job) => {
-      if ((job.description || '').trim().length >= 260) return;
+      if ((job.description || '').trim().length >= 260) {
+        backfillFromJd(job);
+        return;
+      }
       if (remaining <= 0) return;
       const check = validateSafePublicUrl(job.url, { allowLocalDev: false });
       if (!check.ok || !check.url) return;
@@ -1128,12 +1168,22 @@ export async function enrichThinJobDescriptions<T extends { description: string;
           if (candidateDesc.length > job.description.length) {
             job.description = candidateDesc.substring(0, 12000);
           }
+          backfillFromJd(job);
           return;
         }
         const html = fetched.text;
         const ld = extractJsonLdJobPostings(html, fetched.finalUrl, job.company);
-        if (ld.length > 0 && ld[0].description.length > job.description.length) {
-          job.description = ld[0].description.substring(0, 12000);
+        if (ld.length > 0) {
+          if (ld[0].description.length > job.description.length) {
+            job.description = ld[0].description.substring(0, 12000);
+          }
+          if (isVagueLocation(job.location) && ld[0].location && !isVagueLocation(ld[0].location)) {
+            job.location = ld[0].location;
+          }
+          if (isVagueSalary(job.salary) && ld[0].salary && !isVagueSalary(ld[0].salary)) {
+            job.salary = ld[0].salary;
+          }
+          backfillFromJd(job);
           return;
         }
         const mainMatch = html.match(/<(?:main|article)[^>]*>([\s\S]*?)<\/(?:main|article)>/i);
@@ -1141,6 +1191,7 @@ export async function enrichThinJobDescriptions<T extends { description: string;
         if (extracted.length > job.description.length) {
           job.description = extracted.substring(0, 12000);
         }
+        backfillFromJd(job);
       } catch {
         // Keep existing stub silently
       }

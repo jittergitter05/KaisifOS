@@ -15,8 +15,11 @@ import {
   Mail,
   Users,
   Save,
+  AlertTriangle,
+  ShieldCheck,
 } from 'lucide-react';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
+import type { JdClauses } from '@/lib/jd-extractor.js';
 
 export interface AuditableJob {
   rowId?: number;
@@ -44,6 +47,9 @@ export interface AuditableJob {
   followUpCount?: number;
   lastReplySummary?: string;
   lastReplyClassification?: string;
+  descriptionSnippet?: string;
+  subscores?: Record<string, unknown>;
+  jdClauses?: JdClauses;
 }
 
 interface ApplyKitPayload {
@@ -176,13 +182,31 @@ export default function JobAuditDrawer({
     setLoadingKit(true);
     setKitError(null);
     try {
+      const clauseHint = job.jdClauses
+        ? [
+            job.jdClauses.verifiedLocation ? `Verified Location: ${job.jdClauses.verifiedLocation}` : '',
+            job.jdClauses.verifiedSalary ? `Verified Salary: ${job.jdClauses.verifiedSalary}` : '',
+            job.jdClauses.requiredExperience ? `Experience: ${job.jdClauses.requiredExperience}` : '',
+            job.jdClauses.expectedSkills?.length
+              ? `Expected Skills: ${job.jdClauses.expectedSkills.join(', ')}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : '';
+      const fullDescription = [job.descriptionSnippet || '', clauseHint]
+        .filter(Boolean)
+        .join('\n\n')
+        .trim();
+
       const res = await fetch('/api/apply-kit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: job.title,
           company: job.company,
-          location: job.location || '',
+          location: job.jdClauses?.verifiedLocation || job.location || '',
+          description: fullDescription,
           reasons: job.reasons,
           gap: job.gap,
           resumeAngle: job.resumeAngle,
@@ -390,6 +414,142 @@ export default function JobAuditDrawer({
               {/* TAB 1: OVERVIEW */}
               {activeTab === 'overview' && (
                 <>
+                  {/* Verified JD Clauses (Location, Salary, Experience, Expected Skills) */}
+                  {(job.jdClauses || job.salary || job.location) && (() => {
+                    const c = job.jdClauses;
+                    const verifiedLoc = c?.verifiedLocation || job.location || 'Not specified';
+                    const verifiedSal = c?.verifiedSalary || (job.salary && !/^(not listed|direct ats band|alert feed)$/i.test(job.salary) ? job.salary : '');
+                    const readLabel =
+                      c?.jdReadStatus === 'full_jd'
+                        ? 'Full JD verified'
+                        : c?.jdReadStatus === 'partial_jd'
+                        ? 'Partial JD read'
+                        : c?.jdReadStatus === 'listing_only'
+                        ? 'Listing summary only'
+                        : 'Summary metadata';
+                    return (
+                      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            Verified from job description
+                          </h3>
+                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            {readLabel}
+                          </span>
+                        </div>
+
+                        {c?.locationMismatch && (
+                          <div className="rounded-md bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                            <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-semibold">Location clause mismatch:</span>{' '}
+                              Listing header differs from JD body ({c.verifiedLocation || c.workMode}).
+                              {c.locationEvidence && (
+                                <span className="block text-[11px] text-amber-700/90 dark:text-amber-300/80 mt-0.5 italic">
+                                  “{c.locationEvidence}”
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+                          <div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Location &amp; Mode
+                            </div>
+                            <div className="text-slate-900 dark:text-slate-100 font-medium mt-0.5">
+                              {verifiedLoc}
+                              {c?.workMode &&
+                              c.workMode !== 'Unspecified' &&
+                              !verifiedLoc.toLowerCase().includes(c.workMode.toLowerCase())
+                                ? ` · ${c.workMode}`
+                                : ''}
+                            </div>
+                          </div>
+
+                          <div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              Compensation
+                            </div>
+                            <div className="font-mono text-slate-900 dark:text-slate-100 font-medium mt-0.5">
+                              {verifiedSal || 'Not disclosed in JD'}
+                              {c?.meetsSalaryFloor === 'yes' && (
+                                <span className="ml-1.5 font-sans text-[11px] text-emerald-600 dark:text-emerald-400">
+                                  (meets floor)
+                                </span>
+                              )}
+                              {c?.meetsSalaryFloor === 'no' && (
+                                <span className="ml-1.5 font-sans text-[11px] text-amber-600 dark:text-amber-400">
+                                  (below floor)
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {c?.requiredExperience && (
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Experience Expected
+                              </div>
+                              <div className="text-slate-900 dark:text-slate-100 font-medium mt-0.5">
+                                {c.requiredExperience}
+                              </div>
+                            </div>
+                          )}
+
+                          {c?.workAuthClause && (
+                            <div>
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Work Authorization Clause
+                              </div>
+                              <div className="text-amber-700 dark:text-amber-300 font-medium mt-0.5">
+                                {c.workAuthClause}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {c && c.expectedSkills.length > 0 && (
+                          <div className="pt-2.5 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                            {c.matchedCandidateSkills.length > 0 && (
+                              <div>
+                                <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                                  Expected &amp; matched:{' '}
+                                </span>
+                                <span className="text-slate-700 dark:text-slate-300">
+                                  {c.matchedCandidateSkills.join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                            {c.missingExpectedSkills.length > 0 && (
+                              <div>
+                                <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                                  Expected in JD (prep):{' '}
+                                </span>
+                                <span className="text-slate-700 dark:text-slate-300">
+                                  {c.missingExpectedSkills.join(' · ')}
+                                </span>
+                              </div>
+                            )}
+                            {c.matchedCandidateSkills.length === 0 &&
+                              c.missingExpectedSkills.length === 0 && (
+                                <div>
+                                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                    Expected skills:{' '}
+                                  </span>
+                                  <span className="text-slate-700 dark:text-slate-300">
+                                    {c.expectedSkills.join(' · ')}
+                                  </span>
+                                </div>
+                              )}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })()}
+
                   <section className="space-y-2">
                     <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                       Why it fits

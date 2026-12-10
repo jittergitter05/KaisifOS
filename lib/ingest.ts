@@ -21,6 +21,7 @@ import {
 import { getNeonCanonicalStateMap } from './neon-db.js';
 import { enrichThinJobDescriptions } from './career-scraper';
 import { validateSafePublicUrl } from './utils';
+import type { JdClauses } from './jd-extractor.js';
 
 export interface IngestJobCandidate {
   id: string;
@@ -39,6 +40,7 @@ export interface IngestedJobOutcome {
   title: string;
   company: string;
   location: string;
+  salary?: string;
   url: string;
   source: string;
   score: number;
@@ -53,6 +55,7 @@ export interface IngestedJobOutcome {
   gap?: string;
   reasons?: string[];
   engineUsed?: string;
+  jdClauses?: JdClauses;
 }
 
 export interface IngestPipelineSummary {
@@ -450,6 +453,22 @@ export async function ingestJobsIntoPipeline(
       { source: candidate.source, url: candidate.url, id: candidate.id, seenAt: new Date().toISOString() },
     ];
 
+    const verifiedClauses = evalResult.jd_clauses;
+    const isVagueLoc =
+      !candidate.location ||
+      /^(direct career portal|remote\s*\/\s*hybrid|remote\s*\/\s*global|hyderabad\s*\/\s*india|india\s*\/\s*remote|not specified)$/i.test(
+        candidate.location.trim()
+      );
+    const isVagueSal =
+      !candidate.salary ||
+      /^(not listed|not disclosed|direct ats band|alert feed|competitive)$/i.test(candidate.salary.trim());
+    const resolvedLocation =
+      verifiedClauses?.verifiedLocation && (isVagueLoc || verifiedClauses.locationMismatch)
+        ? verifiedClauses.verifiedLocation
+        : candidate.location;
+    const resolvedSalary =
+      verifiedClauses?.verifiedSalary && isVagueSal ? verifiedClauses.verifiedSalary : candidate.salary;
+
     if (shouldCommit) {
       const record = {
         date: todayStr,
@@ -457,8 +476,9 @@ export async function ingestJobsIntoPipeline(
         canonicalKey,
         title: candidate.title,
         company: candidate.company,
-        location: candidate.location,
-        salary: candidate.salary,
+        location: resolvedLocation,
+        salary: resolvedSalary,
+        descriptionSnippet: candidate.description.slice(0, 4000),
         score: evalResult.score,
         reasons: evalResult.match_reasons.join(' | '),
         gap: evalResult.gap,
@@ -470,6 +490,10 @@ export async function ingestJobsIntoPipeline(
         evaluationStatus,
         needsLlmRetry,
         sourcesSeen,
+        subscores: evalResult.subscores
+          ? ({ ...evalResult.subscores } as Record<string, unknown>)
+          : undefined,
+        jdClauses: verifiedClauses,
       };
 
       const localRes = appendLocalJobRecordDetailed(record);
@@ -497,9 +521,8 @@ export async function ingestJobsIntoPipeline(
           dmDraft: record.dm,
           emailDraft: record.emailDraft,
           resumeAngle: record.resumeAngle,
-          subscores: evalResult.subscores
-            ? ({ ...evalResult.subscores } as Record<string, unknown>)
-            : undefined,
+          subscores: record.subscores,
+          jdClauses: verifiedClauses,
         }).catch(() => ({ ok: false }));
         neonOk = Boolean(nRes.ok);
       }
@@ -527,7 +550,8 @@ export async function ingestJobsIntoPipeline(
       canonicalKey,
       title: candidate.title,
       company: candidate.company,
-      location: candidate.location,
+      location: resolvedLocation,
+      salary: resolvedSalary,
       url: candidate.url,
       source: candidate.source,
       score: evalResult.score,
@@ -541,6 +565,7 @@ export async function ingestJobsIntoPipeline(
       gap: evalResult.gap,
       reasons: evalResult.match_reasons,
       engineUsed: evalResult.engine_used,
+      jdClauses: verifiedClauses,
     });
   }
 

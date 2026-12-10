@@ -20,6 +20,7 @@ import {
   getSourceUrlPriority,
 } from './eligibility';
 import { deterministicEvaluateJob, evaluateRoleWithLLM } from './llm';
+import type { JdClauses } from './jd-extractor.js';
 import {
   appendCloudSeenJobIds,
   appendCloudSheetRecord,
@@ -103,6 +104,29 @@ const SWEEP_DEADLINE_MS = 42000;
 
 function stripHtml(html: string): string {
   return decodeAndStripHtml(html);
+}
+
+const VAGUE_LOCATION_RE =
+  /^(direct career portal|remote\s*\/\s*hybrid|remote\s*\/\s*global|remote\s*\/\s*worldwide|flexible\s*\/\s*remote|not specified|india\s*\/\s*remote|direct ats|unknown)$/i;
+const VAGUE_SALARY_RE =
+  /^(not listed|not disclosed|direct ats band|competitive|standard eu package|alert feed|unknown|n\/a)$/i;
+
+function resolveVerifiedJobMeta(
+  listingLocation: string,
+  listingSalary: string,
+  clauses?: JdClauses
+): { location: string; salary: string } {
+  const loc = String(listingLocation || '').trim();
+  const sal = String(listingSalary || '').trim();
+  const location =
+    clauses?.verifiedLocation && (!loc || clauses.locationMismatch || VAGUE_LOCATION_RE.test(loc))
+      ? clauses.verifiedLocation
+      : loc || clauses?.verifiedLocation || '';
+  const salary =
+    clauses?.verifiedSalary && (!sal || VAGUE_SALARY_RE.test(sal))
+      ? clauses.verifiedSalary
+      : sal || clauses?.verifiedSalary || '';
+  return { location, salary };
 }
 
 function scoreAtsCandidateBeforeSlice(title: string, location: string): number {
@@ -778,14 +802,19 @@ export async function executeLiveScoutRun(options?: {
       if (needsRetry) stillQueuedCount++;
 
       const status = evalResult.score >= 90 ? 'SHORTLISTED' : 'NEW';
+      const verifiedMeta = resolveVerifiedJobMeta(
+        candidate.location,
+        candidate.salary,
+        evalResult.jd_clauses
+      );
       if (neonConfigured) {
         await upsertNeonCanonicalJob({
           id: candidate.id,
           canonicalKey: candidate.canonicalKey,
           title: candidate.title,
           company: candidate.company,
-          location: candidate.location,
-          salary: candidate.salary,
+          location: verifiedMeta.location,
+          salary: verifiedMeta.salary,
           description: candidate.description,
           url: candidate.url,
           source: candidate.source,
@@ -798,6 +827,10 @@ export async function executeLiveScoutRun(options?: {
           gap: evalResult.gap,
           dmDraft: evalResult.dm_draft,
           resumeAngle: evalResult.resume_angle,
+          subscores: evalResult.subscores
+            ? ({ ...evalResult.subscores } as Record<string, unknown>)
+            : undefined,
+          jdClauses: evalResult.jd_clauses,
         });
       }
       updateLocalJobRow(
@@ -819,7 +852,7 @@ export async function executeLiveScoutRun(options?: {
         canonicalKey: candidate.canonicalKey,
         title: candidate.title,
         company: candidate.company,
-        location: candidate.location,
+        location: verifiedMeta.location,
         source: candidate.source,
         sourcesSeen: candidate.sourcesSeen,
         score: evalResult.score,
@@ -1332,14 +1365,20 @@ export async function executeLiveScoutRun(options?: {
 
     if (evalResult.score >= effectiveThreshold || needsLlmRetry) {
       const status = evalResult.score >= 90 ? 'SHORTLISTED' : 'NEW';
+      const verifiedMeta = resolveVerifiedJobMeta(
+        candidate.location,
+        candidate.salary,
+        evalResult.jd_clauses
+      );
       const record = {
         date: todayStr,
         id: candidate.id,
         canonicalKey: candidate.canonicalKey,
         title: candidate.title,
         company: candidate.company,
-        location: candidate.location,
-        salary: candidate.salary,
+        location: verifiedMeta.location,
+        salary: verifiedMeta.salary,
+        descriptionSnippet: candidate.description.slice(0, 4000),
         score: evalResult.score,
         reasons: evalResult.match_reasons.join(' | '),
         gap: evalResult.gap,
@@ -1350,6 +1389,10 @@ export async function executeLiveScoutRun(options?: {
         evaluationStatus,
         needsLlmRetry,
         sourcesSeen: candidate.sourcesSeen,
+        subscores: evalResult.subscores
+          ? ({ ...evalResult.subscores } as Record<string, unknown>)
+          : undefined,
+        jdClauses: evalResult.jd_clauses,
       };
 
       const localWrite = appendLocalJobRecordDetailed(record);
@@ -1378,6 +1421,8 @@ export async function executeLiveScoutRun(options?: {
             gap: record.gap,
             dmDraft: record.dm,
             resumeAngle: record.resumeAngle,
+            subscores: record.subscores,
+            jdClauses: record.jdClauses,
           });
           neonSaved = Boolean(neonRes.ok);
         } catch (e) {

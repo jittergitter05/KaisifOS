@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
+import type { JdClauses } from '@/lib/jd-extractor.js';
 
 interface IngestedOutcome {
   id: string;
@@ -24,6 +25,7 @@ interface IngestedOutcome {
   title: string;
   company: string;
   location: string;
+  salary?: string;
   url: string;
   source: string;
   score: number;
@@ -38,6 +40,7 @@ interface IngestedOutcome {
   gap?: string;
   reasons?: string[];
   engineUsed?: string;
+  jdClauses?: JdClauses;
 }
 
 interface IngestResponse {
@@ -561,6 +564,48 @@ export default function ClipJobPage() {
                 {!item.eligible && item.rejectReason && (
                   <div className="text-xs font-mono text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-3 py-2 rounded">
                     Hard-Gate Warning: {item.rejectReason}
+                  </div>
+                )}
+
+                {item.jdClauses && (
+                  <div className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      <span>JD Clauses Verified</span>
+                      <span>{item.jdClauses.jdReadStatus.replace('_', ' ')}</span>
+                    </div>
+                    {item.jdClauses.locationMismatch && (
+                      <div className="text-amber-700 dark:text-amber-300 text-xs">
+                        Location mismatch flagged: JD indicates {item.jdClauses.verifiedLocation || item.jdClauses.workMode}
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-x-5 gap-y-1 text-slate-700 dark:text-slate-300">
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">Location:</strong>{' '}
+                        {item.jdClauses.verifiedLocation || item.location}
+                      </span>
+                      <span>
+                        <strong className="text-slate-900 dark:text-white">Salary:</strong>{' '}
+                        {item.jdClauses.verifiedSalary || item.salary || 'Undisclosed'}
+                      </span>
+                      {item.jdClauses.requiredExperience && (
+                        <span>
+                          <strong className="text-slate-900 dark:text-white">Experience:</strong>{' '}
+                          {item.jdClauses.requiredExperience}
+                        </span>
+                      )}
+                    </div>
+                    {item.jdClauses.expectedSkills.length > 0 && (
+                      <div className="text-slate-600 dark:text-slate-400">
+                        <strong className="text-slate-900 dark:text-white">Expected Skills:</strong>{' '}
+                        {item.jdClauses.expectedSkills.join(' · ')}
+                        {item.jdClauses.missingExpectedSkills.length > 0 && (
+                          <span className="text-amber-700 dark:text-amber-300">
+                            {' '}
+                            (Prep: {item.jdClauses.missingExpectedSkills.slice(0, 4).join(', ')})
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 

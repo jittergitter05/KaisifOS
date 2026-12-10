@@ -94,6 +94,9 @@ export async function GET(request: NextRequest) {
             followUpCount: rec.followUpCount ?? 0,
             lastReplySummary: rec.lastReplySummary || '',
             lastReplyClassification: rec.lastReplyClassification || '',
+            descriptionSnippet: rec.descriptionSnippet || '',
+            subscores: rec.subscores || undefined,
+            jdClauses: rec.jdClauses || undefined,
           }))
         : rows.slice(1).map((r, idx) => ({
             rowId: idx + 2,

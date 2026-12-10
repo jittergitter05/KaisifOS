@@ -24,6 +24,11 @@ import {
   callOpenRouterFreeJson,
   resetOpenRouterFreeState,
 } from '../lib/openrouter-free.js';
+import {
+  extractJdClauses,
+  mergeJdClausesWithLlm,
+  formatJdClausesBrief,
+} from '../lib/jd-extractor.js';
 
 dotenv.config();
 
@@ -127,9 +132,20 @@ function extractHighSignalJdForScout(rawDesc, maxLen = 3200) {
 export function buildPrompt(job, profile) {
   const desc = extractHighSignalJdForScout(job.description || '', 3200);
   const location = job.location || 'Not specified';
-  const salaryInfo = job.salary_min
-    ? `Min salary: ${job.salary_min} ${job.salary_max ? `- ${job.salary_max}` : ''}`
-    : 'Salary: Not listed';
+  const salaryText = job.salary_min
+    ? `${job.salary_min}${job.salary_max ? ` - ${job.salary_max}` : ''}`
+    : job.salary || '';
+  const salaryInfo = salaryText ? `Salary: ${salaryText}` : 'Salary: Not listed';
+  const preExtractedClauses = extractJdClauses(
+    {
+      title: job.title,
+      location: job.location,
+      salary: salaryText,
+      description: job.description,
+    },
+    profile
+  );
+  const clausesBrief = formatJdClausesBrief(preExtractedClauses);
 
   const expYears = profile.experience_years ?? 0;
   const isFresher = expYears === 0;
@@ -141,7 +157,7 @@ export function buildPrompt(job, profile) {
   if (willRelocate) {
     locationRule = `4. Comp & Location (15 pts): Candidate is open to relocation globally (especially ${profile.relocation_preference?.preferred_regions?.join(', ')}). Min salary ₹${profile.min_salary_lpa} LPA India or $${profile.min_salary_usd_annual || 30000} USD abroad. Give full 15/15 for remote or relo/visa-supported roles meeting salary floor; 0–5 if visa is forbidden or below floor.`;
   } else {
-    locationRule = `4. Comp & Location (15 pts): MUST be located in ${targetCities} (on-site/hybrid) or genuinely unrestricted India/Worldwide remote and meet ₹${profile.min_salary_lpa} LPA / $${profile.min_salary_usd_annual || 30000} USD. Give <=2/15 comp_geo AND <=32 total if US/UK/EU/CA work authorization, no sponsorship, no STEM OPT, or remote preference/quarterly travel for NYC/Seattle/SF Bay Area/non-target hubs appears anywhere in the JD.`;
+    locationRule = `4. Comp & Location (15 pts): MUST be located in ${targetCities} (on-site/hybrid) or genuinely unrestricted India/Worldwide remote and meet ₹${profile.min_salary_lpa} LPA / $${profile.min_salary_usd_annual || 30000} USD. Give <=2/15 comp_geo AND <=32 total if US/UK/EU/CA work authorization, no sponsorship, no STEM OPT, or on-site/hybrid presence in a non-target city appears anywhere in the JD.`;
   }
 
   // Experience logic
@@ -155,7 +171,7 @@ export function buildPrompt(job, profile) {
     hardExpRule = `- DO NOT score above 48 total if the role requires significantly more experience than ${expYears} years.`;
   }
 
-  return `You are a recruiting AI. Score this job for this specific candidate using the 100-point 4-pillar rubric.
+  return `You are a recruiting AI. Read the FULL job description carefully (including underlying location, work-mode, salary/stipend, experience, work-authorization, and expected skills clauses hidden inside the prose) and score this job using the 100-point 4-pillar rubric.
 Return ONLY valid JSON. No markdown. No explanation. No code fences.
 CRITICAL: NEVER invent candidate metrics or years not listed below. Evaluate evidence before assigning score.
 
@@ -171,8 +187,9 @@ Min Salary: ₹${profile.min_salary_lpa} LPA India / $${profile.min_salary_usd_a
 JOB:
 Title: ${job.title}
 Company: ${job.company?.display_name || 'Unknown'}
-Location: ${location}
-${salaryInfo}
+Listing Location: ${location}
+Listing ${salaryInfo}
+Pre-Verified JD Clauses: ${clausesBrief}
 Description: ${desc}
 
 SCORING RULES (4 PILLARS SUMMING TO 0–100):
@@ -183,14 +200,17 @@ ${locationRule}
 
 HARD RULES:
 ${hardExpRule}
-- DO score below 32 for: non-India work authorization / no sponsorship / STEM OPT blockers, remote roles prioritizing NYC/Seattle/SF/US/EU metros, or irrelevant seniority.
+- DO score below 32 for: non-India work authorization / no sponsorship / STEM OPT blockers, fake-remote roles requiring physical presence in non-target hubs, or irrelevant seniority.
 
 Return exactly:
 {
   "requires_non_india_work_auth_or_no_sponsorship": false,
   "remote_restricted_to_non_target_region": false,
+  "location_detected": "verified city/country and work mode from JD prose (or null if unspecified)",
+  "salary_detected": "verified salary/CTC/stipend range from JD prose (or null if undisclosed)",
+  "required_skills_detected": ["up to 8 concrete skills/tools explicitly expected in the JD"],
   "match_reasons": ["reason 1 (xx/40 Role)", "reason 2 (xx/30 Skill)", "reason 3 (xx/15 Seniority · xx/15 Comp/Geo)"],
-  "gap": "one line on the biggest risk or weakness for this specific role",
+  "gap": "one line on the biggest risk or missing expected skill for this specific role",
   "score": <integer 0-100 matching sum of 4 pillars>,
   "dm_draft": "3-sentence LinkedIn DM opening with the strongest matching metric from candidate profile",
   "resume_angle": "which specific candidate metric to lead with for THIS role",
@@ -228,6 +248,18 @@ export function scoreJobDeterministic(job, profile) {
   const titleLower = (job.title || '').toLowerCase();
   const roles = profile.target_roles || [];
   const skills = profile.skills || [];
+  const salaryText = job.salary_min
+    ? `${job.salary_min}${job.salary_max ? ` - ${job.salary_max}` : ''}`
+    : job.salary || '';
+  const jdClauses = extractJdClauses(
+    {
+      title: job.title,
+      location: job.location,
+      salary: salaryText,
+      description: cleanDescription,
+    },
+    profile
+  );
   const eligibility = evaluateHardEligibility(
     {
       title: job.title,
@@ -397,6 +429,13 @@ export function scoreJobDeterministic(job, profile) {
   const m2 = profile.key_metrics?.[1] || 'end-to-end execution velocity';
   const companyName = job.company?.display_name || 'your team';
 
+  const displayLocation = jdClauses.verifiedLocation || job.location || 'Remote';
+  const displaySalary = jdClauses.verifiedSalary ? ` · ${jdClauses.verifiedSalary}` : '';
+  const topMissingSkillHint =
+    jdClauses.missingExpectedSkills.length > 0
+      ? `Prep expected JD skills (${jdClauses.missingExpectedSkills.slice(0, 3).join(', ')}) and lead with ${m1}.`
+      : `Lead screening conversation with ${m1} and hands-on system execution.`;
+
   return {
     score: finalScore,
     eligible: eligibility.eligible,
@@ -406,18 +445,20 @@ export function scoreJobDeterministic(job, profile) {
       seniority_match: seniorityScore,
       comp_geo_match: compGeoMatchFallback(compGeoScore),
     },
+    jd_clauses: jdClauses,
+    missing_skills: jdClauses.missingExpectedSkills,
     match_reasons: [
       `Direct alignment with ${matchedRoles[0] || roles[0] || 'Target Role'} (${roleScore}/40 Role)`,
       matchedSkills.length > 0
         ? `Matched ${matchedSkills.slice(0, 3).join(', ')} (${skillScore}/30 Skill)`
         : `Low direct skill keyword overlap (${skillScore}/30 Skill)`,
-      `Seniority (${seniorityScore}/15 Seniority) & Location/Comp (${compGeoScore}/15 Comp/Geo) for ${job.location || 'Remote'}`,
+      `Seniority (${seniorityScore}/15 Seniority) & Location/Comp (${compGeoScore}/15 Comp/Geo) · ${displayLocation}${displaySalary}`,
     ],
     gap: !eligibility.eligible
       ? eligibility.reasons[0]
       : seniorityScore <= 7
       ? `Role specifies multi-year experience; offset immediately with ${m2}.`
-      : `Lead screening conversation with ${m1} and hands-on system execution.`,
+      : topMissingSkillHint,
     dm_draft: `Hi ${companyName} team — I saw the ${job.title} opening and wanted to reach out directly. In my recent work, I delivered ${m1} and ${m2}. I'd welcome the chance to bring that exact execution velocity to ${companyName}.`,
     resume_angle: `Lead summary with "${m2}" and "${m1}"`,
     relocation_note:
@@ -1751,9 +1792,12 @@ export async function scoreJob(job, profile, _legacyUnused = null, baselineOverr
       : baseline.subscores?.seniority_match <= 5
       ? Math.min(48, clampedScore)
       : clampedScore;
+    const mergedClauses = mergeJdClausesWithLlm(baseline.jd_clauses, res, profile);
     return {
       ...baseline,
       ...res,
+      jd_clauses: mergedClauses,
+      missing_skills: mergedClauses.missingExpectedSkills,
       gap: !eligibility.eligible ? eligibility.reasons[0] : res.gap || baseline.gap,
       score: safeScore,
       engine_used: res.engine_used || engineUsed,
@@ -1844,14 +1888,24 @@ async function sendDiscordDigest(matches, portfolioUrl, totalScanned, weeklyStat
         if (m.job.redirect_url) domain = new URL(m.job.redirect_url).hostname.replace('www.', '');
       } catch (_) {}
       const reasons = (m.scoreData.match_reasons || []).join(' · ').substring(0, 100);
-      const salary = m.job.salary_min
-        ? ` | 💰 $${m.job.salary_min}${m.job.salary_max ? `-${m.job.salary_max}` : ''}`
-        : '';
+      const clauses = m.scoreData.jd_clauses || null;
+      const verifiedLoc = clauses?.verifiedLocation || m.job.location || domain;
+      const verifiedSal =
+        clauses?.verifiedSalary ||
+        (m.job.salary_min
+          ? `$${m.job.salary_min}${m.job.salary_max ? `-${m.job.salary_max}` : ''}`
+          : '');
+      const salary = verifiedSal ? ` | 💰 ${verifiedSal}` : '';
+      const skillsLine =
+        clauses?.expectedSkills?.length > 0
+          ? `🧩 Expected: ${clauses.expectedSkills.slice(0, 5).join(', ')}\n`
+          : '';
       const applyLine = m.job.redirect_url
         ? `🔗 Apply (${domain}): ${m.job.redirect_url}`
         : '🔗 Apply URL not provided by upstream feed';
       content += `\n**${idx + 1}. ${m.job.title}** @ **${m.job.company?.display_name || 'Unknown'}**\n`;
-      content += `🎯 ${m.scoreData.score}/100 | 📍 ${m.job.location || domain}${salary}\n`;
+      content += `🎯 ${m.scoreData.score}/100 | 📍 ${verifiedLoc}${salary}\n`;
+      if (skillsLine) content += skillsLine;
       content += `✅ ${reasons}\n`;
       content += `💡 ${m.scoreData.resume_angle || 'N/A'}\n`;
       content += `${applyLine}\n`;
@@ -1927,20 +1981,25 @@ async function main() {
           const urls = new Set(profile.career_urls || []);
 
           for (const src of enabledSources) {
-            const url = String(src.careersUrl || '').trim();
+            // listNeonCareerSources() returns snake_case (career_url, adapter_type, adapter_config, company_name);
+            // support both snake_case and camelCase defensively so UI-managed career sources are never skipped.
+            const url = String(src.career_url || src.careersUrl || '').trim();
+            const adapterType = String(src.adapter_type || src.adapterType || 'generic_html').trim().toLowerCase();
+            const adapterConfig = src.adapter_config || src.adapterConfig || {};
+            const companyName = String(src.company_name || src.companyName || '').trim();
             if (!url) continue;
-            if (src.adapterType === 'greenhouse' && src.adapterConfig?.slug) gh.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'lever' && src.adapterConfig?.slug) lv.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'ashby' && src.adapterConfig?.slug) ash.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'workable' && src.adapterConfig?.slug) wk.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'smartrecruiters' && src.adapterConfig?.slug) sr.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'recruitee' && src.adapterConfig?.slug) rc.add(String(src.adapterConfig.slug));
-            else if (src.adapterType === 'workday' && src.adapterConfig?.tenant && src.adapterConfig?.site) {
+            if (adapterType === 'greenhouse' && adapterConfig?.slug) gh.add(String(adapterConfig.slug));
+            else if (adapterType === 'lever' && adapterConfig?.slug) lv.add(String(adapterConfig.slug));
+            else if (adapterType === 'ashby' && adapterConfig?.slug) ash.add(String(adapterConfig.slug));
+            else if (adapterType === 'workable' && adapterConfig?.slug) wk.add(String(adapterConfig.slug));
+            else if (adapterType === 'smartrecruiters' && adapterConfig?.slug) sr.add(String(adapterConfig.slug));
+            else if (adapterType === 'recruitee' && adapterConfig?.slug) rc.add(String(adapterConfig.slug));
+            else if (adapterType === 'workday' && adapterConfig?.tenant && adapterConfig?.site) {
               wd.push({
-                tenant: String(src.adapterConfig.tenant),
-                site: String(src.adapterConfig.site),
-                host: String(src.adapterConfig.host || 'wd5'),
-                company: src.companyName,
+                tenant: String(adapterConfig.tenant),
+                site: String(adapterConfig.site),
+                host: String(adapterConfig.host || 'wd5'),
+                company: companyName || String(adapterConfig.tenant),
               });
             } else {
               urls.add(url);
@@ -2177,6 +2236,23 @@ async function main() {
           if (extracted.length > job.description.length) {
             job.description = extracted.substring(0, 12000);
           }
+          // Backfill vague listing location/salary from the newly fetched JD body
+          const enrichedClauses = extractJdClauses(
+            { title: job.title, location: job.location, salary: job.salary || '', description: job.description },
+            profile
+          );
+          if (
+            enrichedClauses.verifiedLocation &&
+            (!job.location ||
+              /^(direct career portal|remote\s*\/\s*hybrid|remote\s*\/\s*global|not specified|flexible|india\s*\/\s*remote)$/i.test(
+                String(job.location).trim()
+              ))
+          ) {
+            job.location = enrichedClauses.verifiedLocation;
+          }
+          if (enrichedClauses.verifiedSalary && !job.salary_min && !job.salary) {
+            job.salary = enrichedClauses.verifiedSalary;
+          }
         } catch (_) {}
       })
     );
@@ -2278,14 +2354,28 @@ async function main() {
 
         // Persist to Neon Postgres (high matches, retry candidates, and retry-queue jobs that finished LLM scoring)
         const qualifiesForCommit = isDeterministicFallback ? score >= 72 : score >= 80;
+        const verifiedClauses = scoreData?.jd_clauses || null;
+        const resolvedLocation =
+          verifiedClauses?.verifiedLocation &&
+          (!job.location ||
+            verifiedClauses.locationMismatch ||
+            /^(direct career portal|remote\s*\/\s*hybrid|remote\s*\/\s*global|not specified|flexible|india\s*\/\s*remote)$/i.test(
+              String(job.location).trim()
+            ))
+            ? verifiedClauses.verifiedLocation
+            : job.location || 'Hyderabad';
+        const resolvedSalary =
+          verifiedClauses?.verifiedSalary ||
+          (job.salary_min ? `${job.salary_min}${job.salary_max ? ` - ${job.salary_max}` : ''}` : job.salary || '');
+
         if (neonConfigured && (qualifiesForCommit || needsLlmRetry || (job.fromRetryQueue && !isDeterministicFallback))) {
           await upsertNeonCanonicalJob({
             id: job.id,
             canonicalKey: job.canonicalKey,
             title: job.title,
             company: job.company?.display_name || 'Unknown',
-            location: job.location || 'Hyderabad',
-            salary: job.salary_min ? `${job.salary_min}` : '',
+            location: resolvedLocation,
+            salary: resolvedSalary,
             description: job.description,
             url: job.redirect_url || '',
             source: job.id,
@@ -2298,6 +2388,8 @@ async function main() {
             gap: scoreData.gap || '',
             dmDraft: scoreData.dm_draft || '',
             resumeAngle: scoreData.resume_angle || '',
+            subscores: scoreData.subscores || undefined,
+            jdClauses: verifiedClauses || undefined,
           }).catch((e) => console.warn('[Neon] Upsert warning:', e.message));
         }
 

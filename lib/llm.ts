@@ -13,6 +13,12 @@ import {
   callOpenRouterFreeJson,
   resetOpenRouterFreeState,
 } from './openrouter-free.js';
+import {
+  extractJdClauses,
+  mergeJdClausesWithLlm,
+  formatJdClausesBrief,
+  type JdClauses,
+} from './jd-extractor';
 
 export interface FourPillarSubscores {
   role_match: number; // out of 40
@@ -61,6 +67,7 @@ export interface JobEvaluationResult {
   resume_angle: string;
   relocation_note: string;
   defendability: DefendabilityAudit;
+  jd_clauses?: JdClauses;
   engine_used: string;
   fallback_chain_status?: FallbackChainStatus;
 }
@@ -273,6 +280,15 @@ export function deterministicEvaluateJob(
     },
     profile
   );
+  const jdClauses = extractJdClauses(
+    {
+      title: job.title,
+      location: job.location,
+      salary: job.salary,
+      description: cleanDescription,
+    },
+    profile
+  );
 
   // 1. Pillar 1: Role Affinity (0 - 40 pts) with synonym recognition
   let roleMatch = 8;
@@ -472,9 +488,15 @@ export function deterministicEvaluateJob(
       salary_match: Math.round((compGeoMatch / 15) * 15),
       relocation_bonus: hasReloSignal ? 5 : 0,
     },
-    matched_skills: matchedSkills.slice(0, 6),
+    matched_skills: (
+      matchedSkills.length > 0 ? matchedSkills : jdClauses.matchedCandidateSkills
+    ).slice(0, 6),
     missing_skills:
-      missingSkills.length > 0 ? missingSkills.slice(0, 3) : ['Domain-specific tooling depth'],
+      jdClauses.missingExpectedSkills.length > 0
+        ? jdClauses.missingExpectedSkills.slice(0, 4)
+        : missingSkills.length > 0
+        ? missingSkills.slice(0, 3)
+        : ['Domain-specific tooling depth'],
     match_reasons: [
       `Role alignment with ${matchedRoles[0] || targetRoles[0] || 'target'} track (${roleMatch}/40 Role)`,
       matchedSkills.length > 0
@@ -524,6 +546,7 @@ export function deterministicEvaluateJob(
           : ['No unverified profile claims'],
       confidence_level: confidenceLevel,
     },
+    jd_clauses: jdClauses,
     engine_used: 'Deterministic 4-Pillar Rubric v3.2',
   };
 }
@@ -592,8 +615,9 @@ CANDIDATE PROFILE:
 TARGET JOB:
 - Title: ${job.title}
 - Company: ${job.company}
-- Location: ${job.location}
-- Listed Compensation: ${job.salary}
+- Listing Location Header: ${job.location}
+- Listing Compensation Header: ${job.salary}
+- Pre-Verified Clauses Extracted From Full JD Body: ${formatJdClausesBrief(baseline.jd_clauses) || 'Listing metadata only'}
 - High-Signal Description Excerpt:
 ${jdExcerpt}
 
@@ -609,8 +633,10 @@ Return JSON with exact evidence-first key order:
   "is_senior_or_lead_role": boolean,
   "requires_non_india_work_auth_or_no_sponsorship": boolean,
   "remote_restricted_to_non_target_region": boolean,
+  "location_detected": string,
   "salary_detected": string,
   "location_or_visa_constraint": string,
+  "required_skills_detected": string[],
   "matched_skills": string[],
   "missing_skills": string[],
   "match_reasons": [
@@ -814,6 +840,11 @@ Return JSON with exact evidence-first key order:
             ? 'MEDIUM'
             : 'LOW',
       },
+      jd_clauses: mergeJdClausesWithLlm(
+        baseline.jd_clauses || extractJdClauses(cleanedJob, profile),
+        parsed,
+        profile
+      ),
       engine_used: engineLabel,
       fallback_chain_status: chainStatus,
     };

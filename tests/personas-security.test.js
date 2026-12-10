@@ -18,10 +18,12 @@ import {
 import { isSameOriginRequest, isAuthorizedRequest } from '../lib/auth';
 import { parseHistoryCsvRows } from '../lib/sheets';
 import { FORK_PROFILE_TEMPLATES } from '../lib/profile';
+import { extractJdClauses } from '../lib/jd-extractor.js';
+import { evaluateHardEligibility } from '../lib/eligibility.js';
 
 const TEST_PROFILE = FORK_PROFILE_TEMPLATES.pm_growth;
 
-describe('10-Persona Edge-Case & Defensive Security Suite', () => {
+describe('14-Persona Edge-Case, JD Verification & Workflow Security Suite', () => {
   // Persona 1: Fresh grad uploading a modern Google Docs / Canva PDF with CID /ToUnicode CMap
   it('Persona 1: decodes modern CID /ToUnicode CMap FlateDecode PDFs into readable resume text', () => {
     const cmapText = [
@@ -293,5 +295,148 @@ describe('10-Persona Edge-Case & Defensive Security Suite', () => {
       'utf8'
     );
     expect(profileRouteSource).toContain('enable_third_party_feeds');
+  });
+
+  // Persona 11: Fake-remote listing hiding mandatory non-target city hybrid attendance + CTC + must-have/nice-to-have skills inside JD prose
+  it('Persona 11: catches fake-remote JD location mismatch, extracts hidden CTC & skill expectations, and blocks non-target city lock', () => {
+    const hydOnlyProfile = {
+      ...TEST_PROFILE,
+      target_cities: ['Hyderabad'],
+      open_to_relocation: false,
+      min_salary_lpa: 8,
+      experience_years: 0,
+      skills: ['SQL', 'GA4', 'SEO', 'Product Roadmapping'],
+    };
+
+    const fakeRemoteJob = {
+      title: 'Associate Product Manager',
+      location: 'Remote',
+      salary: 'Not listed',
+      description: [
+        'We are hiring an Associate Product Manager to own activation and retention experiments.',
+        'Location & Work Mode: Hybrid — candidates must work 3 days/week from our Mumbai office in Lower Parel.',
+        'Compensation: CTC ₹14 - 18 LPA plus ESOPs.',
+        'Requirements (Must Have):',
+        '- 0-2 years of experience in consumer SaaS or fintech',
+        '- Strong SQL, GA4, A/B Testing, Mixpanel, and Product Roadmapping',
+        'Nice to Have:',
+        '- Familiarity with Figma, Snowflake, and Looker',
+      ].join('\n'),
+    };
+
+    const clauses = extractJdClauses(fakeRemoteJob, hydOnlyProfile);
+    expect(clauses.jdReadStatus).toBe('full_jd');
+    expect(clauses.locationMismatch).toBe(true);
+    expect(clauses.workMode).toBe('Hybrid');
+    expect(clauses.jdDetectedHub).toMatch(/mumbai/i);
+    expect(clauses.jdRequiresPhysicalOffice).toBe(true);
+    expect(clauses.verifiedSalary).toMatch(/14\s*[-–]\s*18\s*LPA/i);
+    expect(clauses.meetsSalaryFloor).toBe('yes');
+    expect(clauses.mustHaveSkills).toEqual(expect.arrayContaining(['SQL', 'GA4', 'A/B Testing', 'Mixpanel']));
+    expect(clauses.niceToHaveSkills).toEqual(expect.arrayContaining(['Figma', 'Snowflake', 'Looker']));
+    expect(clauses.matchedCandidateSkills).toEqual(expect.arrayContaining(['SQL', 'GA4']));
+    expect(clauses.missingExpectedSkills).toEqual(expect.arrayContaining(['Mixpanel']));
+
+    const eligibility = evaluateHardEligibility(fakeRemoteJob, hydOnlyProfile);
+    expect(eligibility.eligible).toBe(false);
+    expect(eligibility.flags.geoBlocked).toBe(true);
+  });
+
+  // Persona 12: Direct career portal listing with vague placeholder metadata whose real details live only in JD body
+  it('Persona 12: backfills Hyderabad location, monthly stipend below floor, 0-1 yr band, and expected skills from JD prose', () => {
+    const hydProfile = {
+      ...TEST_PROFILE,
+      target_cities: ['Hyderabad'],
+      open_to_relocation: false,
+      min_salary_lpa: 8,
+      experience_years: 0,
+      skills: ['Python', 'SEO', 'GA4'],
+    };
+
+    const thinPortalJob = {
+      title: 'Growth Marketing Analyst',
+      location: 'Direct Career Portal',
+      salary: 'Direct ATS Band',
+      description: [
+        'Join our growth team based in Gachibowli, Hyderabad (on-site).',
+        'Monthly compensation is ₹45,000/month for fresh graduates with 0-1 years of experience.',
+        'Expected skills: SEO, GA4, Google Search Console, SQL, HubSpot, and Tableau.',
+        'You will run weekly funnel diagnostics, attribution dashboards, and landing page tests.',
+      ].join('\n'),
+    };
+
+    const clauses = extractJdClauses(thinPortalJob, hydProfile);
+    expect(clauses.verifiedLocation).toMatch(/Hyderabad/i);
+    expect(clauses.workMode).toBe('On-site');
+    expect(clauses.verifiedSalary).toMatch(/45,000\/mo/i);
+    expect(clauses.verifiedSalary).toMatch(/5\.4\s*LPA/i);
+    expect(clauses.meetsSalaryFloor).toBe('no'); // 5.4 LPA < 8 LPA
+    expect(clauses.requiredExperience).toMatch(/0[-–]1\s*years/i);
+    expect(clauses.matchedCandidateSkills).toEqual(expect.arrayContaining(['SEO', 'GA4']));
+    expect(clauses.missingExpectedSkills).toEqual(expect.arrayContaining(['SQL', 'HubSpot', 'Tableau']));
+
+    const eligibility = evaluateHardEligibility(thinPortalJob, hydProfile);
+    expect(eligibility.eligible).toBe(true);
+  });
+
+  // Persona 13: Funding / SaaS pricing noise trap inside JD paired with real annual USD compensation
+  it('Persona 13: ignores funding rounds and SaaS subscription pricing when extracting real compensation clauses', () => {
+    const jobWithNoise = {
+      title: 'Product Marketing Associate',
+      location: 'Remote / Worldwide',
+      salary: 'Not listed',
+      description: [
+        'Acme AI recently raised a $45M Series B at $200M valuation and crossed $12M ARR with our $99/mo subscription plan.',
+        'This is a fully remote worldwide role open to candidates anywhere (async team).',
+        'Base compensation: $65,000 - $85,000/year depending on portfolio.',
+        'What we expect: GTM Strategy, Positioning & Messaging, SQL, Notion, and HubSpot.',
+      ].join('\n'),
+    };
+
+    const clauses = extractJdClauses(jobWithNoise, TEST_PROFILE);
+    expect(clauses.verifiedSalary).toMatch(/\$65,000\s*[-–]\s*\$?85,000/i);
+    expect(clauses.verifiedSalary).not.toMatch(/45M|99\/mo|12M/i);
+    expect(clauses.meetsSalaryFloor).toBe('yes');
+    expect(clauses.workMode).toBe('Remote');
+    expect(clauses.locationMismatch).toBe(false);
+  });
+
+  // Persona 14: End-to-end CI & workflow regression audit (GitHub Actions lockfile, Neon snake_case career sources, Apply Kit JD context)
+  it('Persona 14: guards GitHub Actions Bun lockfile setup, snake_case Neon career sources in scout.js, and Apply Kit JD forwarding', () => {
+    const scoutWorkflow = fs.readFileSync(
+      path.join(process.cwd(), '.github/workflows/job-scout.yml'),
+      'utf8'
+    );
+    const replyWorkflow = fs.readFileSync(
+      path.join(process.cwd(), '.github/workflows/reply-tracker.yml'),
+      'utf8'
+    );
+    expect(scoutWorkflow).not.toContain("cache: 'npm'");
+    expect(replyWorkflow).not.toContain("cache: 'npm'");
+    expect(scoutWorkflow).toContain('oven-sh/setup-bun');
+    expect(replyWorkflow).toContain('oven-sh/setup-bun');
+    expect(scoutWorkflow).toContain('bun install --frozen-lockfile');
+
+    const scoutCliSource = fs.readFileSync(
+      path.join(process.cwd(), 'scripts/scout.js'),
+      'utf8'
+    );
+    expect(scoutCliSource).toContain('src.career_url');
+    expect(scoutCliSource).toContain('src.adapter_type');
+    expect(scoutCliSource).toContain('extractJdClauses');
+
+    const drawerSource = fs.readFileSync(
+      path.join(process.cwd(), 'components/JobAuditDrawer.tsx'),
+      'utf8'
+    );
+    expect(drawerSource).toContain('description: fullDescription');
+    expect(drawerSource).toContain('Verified from job description');
+
+    const sheetSyncSource = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/sheet-sync/route.ts'),
+      'utf8'
+    );
+    expect(sheetSyncSource).toContain('descriptionSnippet');
+    expect(sheetSyncSource).toContain('jdClauses');
   });
 });
