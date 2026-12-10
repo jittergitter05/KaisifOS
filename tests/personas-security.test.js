@@ -20,6 +20,7 @@ import { parseHistoryCsvRows } from '../lib/sheets';
 import { FORK_PROFILE_TEMPLATES } from '../lib/profile';
 import { extractJdClauses } from '../lib/jd-extractor.js';
 import { evaluateHardEligibility } from '../lib/eligibility.js';
+import { analyzeResumeIntelligence, compareResumeAudits } from '../lib/resume-intelligence';
 
 const TEST_PROFILE = FORK_PROFILE_TEMPLATES.pm_growth;
 
@@ -438,5 +439,200 @@ describe('14-Persona Edge-Case, JD Verification & Workflow Security Suite', () =
     );
     expect(sheetSyncSource).toContain('descriptionSnippet');
     expect(sheetSyncSource).toContain('jdClauses');
+
+    // Guard staged loading screens and fixed workspace inconsistencies
+    const profileSource = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/profile/page.tsx'),
+      'utf8'
+    );
+    expect(profileSource).toContain('OperationProgress');
+    expect(profileSource).toContain('hasUnsavedChanges');
+    expect(drawerSource).toContain('OperationProgress');
+
+    const evaluatorSource = fs.readFileSync(
+      path.join(process.cwd(), 'components/InteractiveEvaluator.tsx'),
+      'utf8'
+    );
+    expect(evaluatorSource).toContain('OperationProgress');
+    expect(evaluatorSource).not.toContain('url: jobUrl.trim() || portfolioUrl');
+
+    const settingsSource = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/settings/page.tsx'),
+      'utf8'
+    );
+    expect(settingsSource).toContain('OperationProgress');
+    expect(settingsSource).toContain('/admin/profile?tab=sources');
+  });
+
+  // Persona 15: Resume Studio forensic audit, company readiness matrix, A/B comparison & 100% free upskilling plan
+  it('Persona 15: audits verbatim resume proof against tracked company JDs, compares Resume A vs B, and maps verified free resources', async () => {
+    const trackedJobs = [
+      {
+        id: 'job_razorpay_1',
+        title: 'Associate Product Manager',
+        company: 'Razorpay',
+        location: 'Bengaluru, India',
+        salary: '₹14–18 LPA',
+        score: 82,
+        status: 'SHORTLISTED',
+        applyUrl: 'https://razorpay.com/jobs/apm',
+        descriptionSnippet:
+          'Own activation funnels, write crisp PRDs, run A/B testing experiments, query PostgreSQL/SQL cohorts, and analyze Mixpanel funnels.',
+        jdClauses: {
+          expectedSkills: ['SQL', 'Product Analytics', 'A/B Testing', 'PRD / Spec Writing', 'Mixpanel'],
+        },
+      },
+      {
+        id: 'job_stripe_1',
+        title: 'Growth Marketing Associate',
+        company: 'Stripe',
+        location: 'Remote / India',
+        salary: '$65k/yr',
+        score: 79,
+        status: 'NEW',
+        applyUrl: 'https://stripe.com/jobs/growth',
+        descriptionSnippet:
+          'Lead GTM Strategy, Technical SEO, GA4 attribution, SQL reporting, and A/B Testing on self-serve onboarding.',
+        jdClauses: {
+          expectedSkills: ['GTM Strategy', 'SEO', 'GA4', 'SQL', 'A/B Testing'],
+        },
+      },
+    ];
+
+    const resumeWeak = `
+Alex Verma
+alex@example.com
+Education
+B.Tech Computer Science, 2025
+Experience
+Marketing Intern, Local Agency
+- Responsible for social media posts and blog edits
+- Helped with SEO research and Google Analytics checks
+- Worked on landing page updates for clients
+Skills
+SEO, GA4, Content Marketing
+`;
+
+    const resumeStrong = `
+Alex Verma
+alex@example.com | https://github.com/alexverma | https://alexverma.dev
+Summary
+Product & Growth builder focused on B2B SaaS activation, SQL funnel analytics, and GTM Strategy.
+Education
+B.Tech Computer Science, 2025
+Experience
+Product & Growth Intern, CloudFlow SaaS
+- Led onboarding funnel redesign using Product Analytics and Mixpanel, lifting Day-7 activation by 24% across 4,200 users
+- Authored 6 PRDs and ran 9 A/B Testing experiments that improved checkout conversion by 18%
+- Built automated SQL cohort dashboards in PostgreSQL, cutting weekly reporting time by 8 hrs
+- Launched GTM Strategy and Technical SEO landing pages verified in GA4 and Google Search Console, driving 14,000 organic visits
+Projects
+Retention Copilot (Next.js, TypeScript, LLM)
+- Shipped full-stack web app deployed on Vercel with 96% extraction accuracy across 500 resumes
+Skills
+Product Roadmapping, PRD / Spec Writing, Product Analytics, A/B Testing, SQL, GA4, Google Search Console, Mixpanel, GTM Strategy, SEO, Figma, TypeScript, React, Next.js, LLM
+`;
+
+    const parsedWeak = {
+      ...TEST_PROFILE,
+      portfolio: '',
+      skills: ['SEO', 'GA4', 'Content Marketing'],
+      key_metrics: [],
+    };
+    const parsedStrong = {
+      ...TEST_PROFILE,
+      portfolio: 'https://alexverma.dev',
+      skills: ['Product Analytics', 'SQL', 'A/B Testing', 'GTM Strategy', 'SEO', 'GA4', 'Mixpanel', 'PRD / Spec Writing'],
+      key_metrics: ['Lifted Day-7 activation by 24% across 4,200 users'],
+    };
+
+    const auditA = await analyzeResumeIntelligence({
+      rawText: resumeWeak,
+      parsed: parsedWeak,
+      trackedJobs,
+      skipLlm: true,
+    });
+    const auditB = await analyzeResumeIntelligence({
+      rawText: resumeStrong,
+      parsed: parsedStrong,
+      trackedJobs,
+      skipLlm: true,
+    });
+
+    // Weak resume flags missing link, passive openers, low metric density, and exact missing company skills
+    expect(auditA.overallScore).toBeLessThan(auditB.overallScore);
+    expect(auditA.quantifiedImpactPct).toBe(0);
+    expect(auditA.bulletRewrites.length).toBeGreaterThan(0);
+    expect(auditA.verifiedWeaknesses.some((w) => /portfolio|github|linkedin/i.test(w.title))).toBe(true);
+    expect(auditA.companyReadiness.map((c) => c.company)).toEqual(expect.arrayContaining(['Razorpay', 'Stripe']));
+    expect(auditA.recommendedKeywords.some((k) => k.keyword === 'SQL')).toBe(true);
+    expect(auditA.freeUpskillPlan.length).toBeGreaterThan(0);
+    for (const resource of auditA.freeUpskillPlan) {
+      expect(resource.url).toMatch(/^https:\/\//);
+      expect(resource.portfolioMiniProject.length).toBeGreaterThan(20);
+    }
+
+    // Strong resume proves quantified density, high readiness, and strong role match
+    expect(auditB.quantifiedImpactPct).toBeGreaterThanOrEqual(80);
+    expect(auditB.overallScore).toBeGreaterThanOrEqual(80);
+    expect(auditB.bestFitRoles[0].readinessScore).toBeGreaterThanOrEqual(70);
+
+    // Side-by-side comparison cleanly identifies Resume B as winner with exact deltas & unique keywords
+    const comparison = compareResumeAudits('Draft v1', auditA, 'Master v2', auditB);
+    expect(comparison.winner).toBe('B');
+    expect(comparison.deltas.overallScore).toBeGreaterThan(20);
+    expect(comparison.deltas.quantifiedImpactPct).toBeGreaterThanOrEqual(80);
+    expect(comparison.onlyInB).toEqual(expect.arrayContaining(['SQL', 'A/B Testing', 'GTM Strategy']));
+    expect(comparison.sharedKeywords).toEqual(expect.arrayContaining(['SEO', 'GA4']));
+  });
+
+  // Persona 16: Security & wiring regression guard for Re-Verify JD API and Resume Studio workspace
+  it('Persona 16: enforces auth, CSRF, rate-limit, SSRF protection, and loading UX on Re-Verify JD & Resume Studio', () => {
+    const reverifyApi = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/jobs/reverify/route.ts'),
+      'utf8'
+    );
+    expect(reverifyApi).toContain('isSameOriginRequest');
+    expect(reverifyApi).toContain('isAuthorizedRequest');
+    expect(reverifyApi).toContain('checkRateLimit');
+    expect(reverifyApi).toContain('safePublicFetch');
+    expect(reverifyApi).toContain('updateNeonJobFields');
+    expect(reverifyApi).toContain('manualDescription');
+
+    const studioApi = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/resume/studio/route.ts'),
+      'utf8'
+    );
+    expect(studioApi).toContain('isSameOriginRequest');
+    expect(studioApi).toContain('isAuthorizedRequest');
+    expect(studioApi).toContain('checkRateLimit');
+    expect(studioApi).toContain('hasPdfMagicHeader');
+    expect(studioApi).toContain('MAX_UPLOAD_BYTES');
+    expect(studioApi).toContain('compareResumeAudits');
+
+    const studioPage = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/resume/page.tsx'),
+      'utf8'
+    );
+    expect(studioPage).toContain('OperationProgress');
+    expect(studioPage).toContain('safeExternalUrl');
+    expect(studioPage).toContain('Sync to Profile');
+    expect(studioPage).toContain('Compare Resumes');
+
+    const drawerSource = fs.readFileSync(
+      path.join(process.cwd(), 'components/JobAuditDrawer.tsx'),
+      'utf8'
+    );
+    expect(drawerSource).toContain('/api/jobs/reverify');
+    expect(drawerSource).toContain('Re-Verify JD');
+    expect(drawerSource).toContain('Paste JD');
+
+    const layoutSource = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/layout.tsx'),
+      'utf8'
+    );
+    expect(layoutSource).toContain("href: '/admin/resume'");
+    expect(layoutSource).toContain("label: 'Resume Studio'");
   });
 });
+

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyToClipboardSafe } from '@/lib/utils';
+import OperationProgress from '@/components/OperationProgress';
 
 interface SystemAuditPayload {
   timestamp: string;
@@ -70,6 +71,7 @@ export default function SettingsPage() {
   const [probingAi, setProbingAi] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [importingFile, setImportingFile] = useState(false);
+  const [importContext, setImportContext] = useState('');
   const [togglingThirdParty, setTogglingThirdParty] = useState(false);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [devOpen, setDevOpen] = useState(false);
@@ -118,6 +120,7 @@ export default function SettingsPage() {
   }, [fetchAudit]);
 
   const handleMigrateFromSheets = async () => {
+    setImportContext('Google Sheets → Neon Postgres');
     setMigrating(true);
     setBanner(null);
     try {
@@ -152,6 +155,8 @@ export default function SettingsPage() {
       return;
     }
 
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    setImportContext(`${file.name} · ${sizeKb} KB`);
     setImportingFile(true);
     setBanner(null);
     try {
@@ -270,6 +275,35 @@ export default function SettingsPage() {
         </p>
       </div>
 
+      <OperationProgress
+        mode="overlay"
+        active={migrating || importingFile}
+        title={
+          importingFile
+            ? 'Transferring your job history file'
+            : 'Syncing job history from Google Sheets'
+        }
+        subtitle="Parsing records, deduplicating against existing roles, and writing safely into Neon Postgres."
+        contextLabel={importContext}
+        stepIntervalMs={1800}
+        steps={[
+          {
+            label: importingFile
+              ? 'Reading & validating CSV / JSON rows'
+              : 'Reading rows from Google Sheets',
+            detail: 'Maps titles, companies, scores, URLs, and application stages cleanly.',
+          },
+          {
+            label: 'Deduplicating against your current database',
+            detail: 'Prevents duplicate entries while preserving application stage history.',
+          },
+          {
+            label: 'Committing records to Neon Postgres',
+            detail: 'Updates totals and refreshes your Jobs workspace immediately.',
+          },
+        ]}
+      />
+
       {banner && (
         <div
           className={`px-4 py-3 rounded-lg border text-xs flex items-center gap-2.5 ${
@@ -327,7 +361,7 @@ export default function SettingsPage() {
             )}
           </div>
 
-          <div>
+          <div className="space-y-3">
             <Button
               type="button"
               variant="outline"
@@ -338,6 +372,23 @@ export default function SettingsPage() {
               <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${probingAi ? 'animate-spin' : ''}`} />
               {probingAi ? 'Testing live model...' : 'Test Free AI Pool'}
             </Button>
+            <OperationProgress
+              mode="inline"
+              active={probingAi}
+              title="Testing OpenRouter free model pool"
+              subtitle="Fetching live $0 catalogue and verifying JSON output from a healthy free model."
+              stepIntervalMs={1600}
+              steps={[
+                {
+                  label: 'Querying live $0 free model catalogue',
+                  detail: 'Filters strictly to zero-cost prompt & completion models.',
+                },
+                {
+                  label: 'Running live response & fallback check',
+                  detail: 'Measures latency and verifies automatic rotation.',
+                },
+              ]}
+            />
           </div>
         </div>
 
@@ -438,7 +489,7 @@ export default function SettingsPage() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
             <Link
-              href="/admin/profile"
+              href="/admin/profile?tab=sources"
               className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1"
             >
               Manage Career Sources <ArrowRight className="h-3.5 w-3.5" />

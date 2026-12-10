@@ -6,6 +6,9 @@ import { parseResumeInput, ResumeInputError } from '@/lib/resume-parser';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
 import { redactSecrets } from '@/lib/utils';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 45;
+
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB limit
 
 function hasPdfMagicHeader(buffer: Buffer): boolean {

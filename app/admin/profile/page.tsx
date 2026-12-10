@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import {
   Save,
   Upload,
@@ -22,6 +23,7 @@ import {
   PROFILE_PRESET_METADATA,
 } from '@/lib/profile-presets';
 import { safeExternalUrl } from '@/lib/utils';
+import OperationProgress from '@/components/OperationProgress';
 
 interface CareerSourceItem {
   id: string;
@@ -68,6 +70,9 @@ export default function ProfileWorkspacePage() {
   const [resumeText, setResumeText] = useState('');
   const [driveLink, setDriveLink] = useState('');
   const [parsing, setParsing] = useState(false);
+  const [parsingContext, setParsingContext] = useState('');
+  const [parsingSource, setParsingSource] = useState<'pdf' | 'link_text'>('pdf');
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
   // Raw textarea helpers for clean editing
   const [metricsText, setMetricsText] = useState('');
@@ -87,12 +92,13 @@ export default function ProfileWorkspacePage() {
   const [testingSourceId, setTestingSourceId] = useState<string | null>(null);
   const [importingPackId, setImportingPackId] = useState<string | null>(null);
 
-  const hydrateFields = (p: CandidateProfile) => {
+  const hydrateFields = (p: CandidateProfile, markDirty = false) => {
     setProfile(p);
     setMetricsText((p.key_metrics || []).join('\n'));
     setSkillsText((p.skills || []).join(', '));
     setRolesText((p.target_roles || []).join('\n'));
     setCitiesText((p.target_cities || []).join(', '));
+    setHasUnsavedChanges(markDirty);
   };
 
   const loadSources = useCallback(async () => {
@@ -110,6 +116,12 @@ export default function ProfileWorkspacePage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      if (tab === 'resume' || tab === 'targeting' || tab === 'sources') {
+        setActiveTab(tab);
+      }
+    }
     Promise.all([
       fetch('/api/profile')
         .then((r) => {
@@ -120,7 +132,7 @@ export default function ProfileWorkspacePage() {
           return r.ok ? r.json() : null;
         })
         .then((data) => {
-          if (data) hydrateFields(data);
+          if (data) hydrateFields(data, false);
         }),
       loadSources(),
     ]).finally(() => setLoading(false));
@@ -161,7 +173,8 @@ export default function ProfileWorkspacePage() {
       if (!res.ok) {
         throw new Error(data?.error || 'Could not save profile.');
       }
-      if (data?.profile) hydrateFields(data.profile);
+      if (data?.profile) hydrateFields(data.profile, false);
+      else setHasUnsavedChanges(false);
       setNotice({ ok: true, text: 'Profile saved.' });
     } catch (e) {
       setNotice({ ok: false, text: (e as Error).message || 'Could not save profile.' });
@@ -173,6 +186,9 @@ export default function ProfileWorkspacePage() {
   const handleResumeFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    setParsingSource('pdf');
+    setParsingContext(`${file.name} · ${sizeKb} KB`);
     setParsing(true);
     setNotice(null);
     try {
@@ -187,11 +203,11 @@ export default function ProfileWorkspacePage() {
         throw new Error(data?.error || 'Could not parse resume PDF.');
       }
       if (profile) {
-        hydrateFields({ ...profile, ...data.parsed });
+        hydrateFields({ ...profile, ...data.parsed }, true);
       }
       setNotice({
         ok: true,
-        text: `Extracted resume details (${data.engine || 'parser'}). Review and click Save Changes.`,
+        text: `Extracted resume details (${data.engine || 'parser'}). Review below and click Save Changes.`,
       });
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -203,6 +219,12 @@ export default function ProfileWorkspacePage() {
 
   const handleParseTextOrLink = async () => {
     if (!resumeText.trim() && !driveLink.trim()) return;
+    setParsingSource('link_text');
+    setParsingContext(
+      driveLink.trim()
+        ? driveLink.trim().slice(0, 64)
+        : `Pasted resume text · ${resumeText.trim().length} chars`
+    );
     setParsing(true);
     setNotice(null);
     try {
@@ -219,11 +241,11 @@ export default function ProfileWorkspacePage() {
         throw new Error(data?.error || 'Could not parse resume.');
       }
       if (profile) {
-        hydrateFields({ ...profile, ...data.parsed });
+        hydrateFields({ ...profile, ...data.parsed }, true);
       }
       setNotice({
         ok: true,
-        text: `Extracted resume details (${data.engine || 'parser'}). Review and click Save Changes.`,
+        text: `Extracted resume details (${data.engine || 'parser'}). Review below and click Save Changes.`,
       });
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -390,18 +412,69 @@ export default function ProfileWorkspacePage() {
             Keep your resume proof, job preferences, and tracked company career pages up to date.
           </p>
         </div>
-        {activeTab !== 'sources' && (
-          <Button
-            type="button"
-            onClick={() => saveProfile()}
-            disabled={saving}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium h-8 px-4 shrink-0"
-          >
-            <Save className="h-3.5 w-3.5 mr-1.5" />
-            {saving ? 'Saving...' : 'Save Changes'}
-          </Button>
+        {(activeTab !== 'sources' || hasUnsavedChanges) && (
+          <div className="flex items-center gap-3 shrink-0">
+            {hasUnsavedChanges && (
+              <span className="text-xs font-medium text-amber-600 dark:text-amber-400">
+                Unsaved changes
+              </span>
+            )}
+            <Button
+              type="button"
+              onClick={() => saveProfile()}
+              disabled={saving}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium h-8 px-4 shrink-0"
+            >
+              <Save className="h-3.5 w-3.5 mr-1.5" />
+              {saving ? 'Saving...' : 'Save Changes'}
+            </Button>
+          </div>
         )}
       </div>
+
+      <OperationProgress
+        mode="overlay"
+        active={parsing}
+        title={
+          parsingSource === 'pdf'
+            ? 'Extracting your resume PDF'
+            : 'Extracting details from your resume'
+        }
+        subtitle="Reading text and structuring your verified skills, metrics, and target roles."
+        contextLabel={parsingContext}
+        stepIntervalMs={2200}
+        steps={
+          parsingSource === 'pdf'
+            ? [
+                {
+                  label: 'Decompressing PDF & decoding embedded fonts',
+                  detail: 'Handles Canva, Figma, Google Docs, and Word PDF exports cleanly.',
+                },
+                {
+                  label: 'Structuring skills, quantified proof & target roles',
+                  detail: 'Uses OpenRouter free models with an offline parser safety net.',
+                },
+                {
+                  label: 'Filling your profile fields for review',
+                  detail: 'Nothing is overwritten in your database until you click Save Changes.',
+                },
+              ]
+            : [
+                {
+                  label: 'Fetching & cleaning resume text',
+                  detail: 'Strips markup and isolates experience, projects, and metrics.',
+                },
+                {
+                  label: 'Structuring skills, quantified proof & target roles',
+                  detail: 'Uses OpenRouter free models with an offline parser safety net.',
+                },
+                {
+                  label: 'Filling your profile fields for review',
+                  detail: 'Nothing is overwritten in your database until you click Save Changes.',
+                },
+              ]
+        }
+      />
 
       {notice && (
         <div
@@ -455,17 +528,26 @@ export default function ProfileWorkspacePage() {
                   Upload a PDF, paste a Google Drive resume link, or paste resume text to auto-fill your skills and metrics.
                 </p>
               </div>
-              <label className="px-3.5 py-2 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer">
-                <Upload className="h-3.5 w-3.5" />
-                {parsing ? 'Reading...' : 'Upload PDF'}
-                <input
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  onChange={handleResumeFile}
-                  disabled={parsing}
-                  className="hidden"
-                />
-              </label>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/admin/resume"
+                  className="px-3 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+                >
+                  Open Resume Studio
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+                <label className="px-3.5 py-2 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <Upload className="h-3.5 w-3.5" />
+                  {parsing ? 'Reading...' : 'Upload PDF'}
+                  <input
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    onChange={handleResumeFile}
+                    disabled={parsing}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -505,7 +587,10 @@ export default function ProfileWorkspacePage() {
                 <input
                   type="text"
                   value={profile.name}
-                  onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                  onChange={(e) => {
+                    setProfile({ ...profile, name: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
                   className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -516,7 +601,10 @@ export default function ProfileWorkspacePage() {
                 <input
                   type="email"
                   value={profile.email}
-                  onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                  onChange={(e) => {
+                    setProfile({ ...profile, email: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
                   className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -527,7 +615,10 @@ export default function ProfileWorkspacePage() {
                 <input
                   type="url"
                   value={profile.portfolio}
-                  onChange={(e) => setProfile({ ...profile, portfolio: e.target.value })}
+                  onChange={(e) => {
+                    setProfile({ ...profile, portfolio: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
                   className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -540,7 +631,10 @@ export default function ProfileWorkspacePage() {
               <textarea
                 rows={5}
                 value={metricsText}
-                onChange={(e) => setMetricsText(e.target.value)}
+                onChange={(e) => {
+                  setMetricsText(e.target.value);
+                  setHasUnsavedChanges(true);
+                }}
                 className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -552,7 +646,10 @@ export default function ProfileWorkspacePage() {
               <textarea
                 rows={3}
                 value={skillsText}
-                onChange={(e) => setSkillsText(e.target.value)}
+                onChange={(e) => {
+                  setSkillsText(e.target.value);
+                  setHasUnsavedChanges(true);
+                }}
                 className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -572,7 +669,10 @@ export default function ProfileWorkspacePage() {
                 <textarea
                   rows={6}
                   value={rolesText}
-                  onChange={(e) => setRolesText(e.target.value)}
+                  onChange={(e) => {
+                    setRolesText(e.target.value);
+                    setHasUnsavedChanges(true);
+                  }}
                   className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -585,7 +685,10 @@ export default function ProfileWorkspacePage() {
                   <input
                     type="text"
                     value={citiesText}
-                    onChange={(e) => setCitiesText(e.target.value)}
+                    onChange={(e) => {
+                      setCitiesText(e.target.value);
+                      setHasUnsavedChanges(true);
+                    }}
                     placeholder="Hyderabad, Remote"
                     className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
@@ -601,9 +704,10 @@ export default function ProfileWorkspacePage() {
                       min={0}
                       max={30}
                       value={profile.experience_years}
-                      onChange={(e) =>
-                        setProfile({ ...profile, experience_years: Number(e.target.value) || 0 })
-                      }
+                      onChange={(e) => {
+                        setProfile({ ...profile, experience_years: Number(e.target.value) || 0 });
+                        setHasUnsavedChanges(true);
+                      }}
                       className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -614,9 +718,10 @@ export default function ProfileWorkspacePage() {
                     <input
                       type="text"
                       value={profile.experience_level}
-                      onChange={(e) =>
-                        setProfile({ ...profile, experience_level: e.target.value })
-                      }
+                      onChange={(e) => {
+                        setProfile({ ...profile, experience_level: e.target.value });
+                        setHasUnsavedChanges(true);
+                      }}
                       className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -631,9 +736,10 @@ export default function ProfileWorkspacePage() {
                       type="number"
                       min={1}
                       value={profile.min_salary_lpa}
-                      onChange={(e) =>
-                        setProfile({ ...profile, min_salary_lpa: Number(e.target.value) || 8 })
-                      }
+                      onChange={(e) => {
+                        setProfile({ ...profile, min_salary_lpa: Number(e.target.value) || 8 });
+                        setHasUnsavedChanges(true);
+                      }}
                       className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -646,12 +752,13 @@ export default function ProfileWorkspacePage() {
                       min={5000}
                       step={1000}
                       value={profile.min_salary_usd_annual}
-                      onChange={(e) =>
+                      onChange={(e) => {
                         setProfile({
                           ...profile,
                           min_salary_usd_annual: Number(e.target.value) || 30000,
-                        })
-                      }
+                        });
+                        setHasUnsavedChanges(true);
+                      }}
                       className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
@@ -661,7 +768,7 @@ export default function ProfileWorkspacePage() {
                   <input
                     type="checkbox"
                     checked={Boolean(profile.open_to_relocation)}
-                    onChange={(e) =>
+                    onChange={(e) => {
                       setProfile({
                         ...profile,
                         open_to_relocation: e.target.checked,
@@ -669,8 +776,9 @@ export default function ProfileWorkspacePage() {
                           ...profile.relocation_preference,
                           willing: e.target.checked,
                         },
-                      })
-                    }
+                      });
+                      setHasUnsavedChanges(true);
+                    }}
                     className="accent-emerald-600 rounded"
                   />
                   <span>Open to relocating outside my target cities</span>
@@ -691,7 +799,7 @@ export default function ProfileWorkspacePage() {
                 <button
                   key={meta.key}
                   type="button"
-                  onClick={() => hydrateFields(FORK_PROFILE_TEMPLATES[meta.key])}
+                  onClick={() => hydrateFields(FORK_PROFILE_TEMPLATES[meta.key], true)}
                   className="text-left p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -777,6 +885,25 @@ export default function ProfileWorkspacePage() {
                 <Plus className="h-3.5 w-3.5 mr-1.5" /> Save Career Page
               </Button>
             </div>
+
+            <OperationProgress
+              mode="inline"
+              active={probing}
+              title="Inspecting company career page"
+              subtitle="Checking ATS boards, structured Schema.org postings, and live job listings."
+              contextLabel={newUrl.trim()}
+              stepIntervalMs={1600}
+              steps={[
+                {
+                  label: 'Resolving public career endpoint',
+                  detail: 'Verifies safe HTTPS destination and detects Greenhouse, Lever, Ashby, Workday, or custom sites.',
+                },
+                {
+                  label: 'Sampling live openings',
+                  detail: 'Confirms real roles are readable before saving to your scanner.',
+                },
+              ]}
+            />
 
             {probePreview && (
               <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-2 text-xs">

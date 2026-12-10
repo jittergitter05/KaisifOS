@@ -8,6 +8,7 @@ import {
   Check,
   Sparkles,
   RefreshCw,
+  FileText,
   ChevronDown,
   ChevronRight,
   Printer,
@@ -20,6 +21,7 @@ import {
 } from 'lucide-react';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
 import type { JdClauses } from '@/lib/jd-extractor.js';
+import OperationProgress from '@/components/OperationProgress';
 
 export interface AuditableJob {
   rowId?: number;
@@ -120,6 +122,7 @@ export default function JobAuditDrawer({
   onClose,
   onStatusChange,
   onFieldsSaved,
+  onJobUpdated,
 }: {
   job: AuditableJob | null;
   onClose: () => void;
@@ -130,6 +133,7 @@ export default function JobAuditDrawer({
     resumeAngle?: string;
     markFollowUpSent?: boolean;
   }) => void;
+  onJobUpdated?: (patch: Partial<AuditableJob>) => void;
 }) {
   const [activeTab, setActiveTab] = useState<'overview' | 'apply_kit' | 'outreach'>('overview');
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -137,6 +141,11 @@ export default function JobAuditDrawer({
   const [applyKit, setApplyKit] = useState<ApplyKitPayload | null>(null);
   const [loadingKit, setLoadingKit] = useState(false);
   const [kitError, setKitError] = useState<string | null>(null);
+
+  const [reverifying, setReverifying] = useState(false);
+  const [reverifyNotice, setReverifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showManualJdInput, setShowManualJdInput] = useState(false);
+  const [manualJdText, setManualJdText] = useState('');
 
   const [dmDraft, setDmDraft] = useState('');
   const [emailDraft, setEmailDraft] = useState('');
@@ -150,13 +159,16 @@ export default function JobAuditDrawer({
     setShowBreakdown(false);
     setApplyKit(null);
     setKitError(null);
+    setReverifyNotice(null);
+    setShowManualJdInput(false);
+    setManualJdText('');
     setDmDraft(job.dm || '');
     setEmailDraft(
       job.emailDraft ||
         `Subject: ${job.title} @ ${job.company}\n\nHi ${job.company} team,\n\nI just applied for the ${job.title} opening and wanted to share a quick note on why my background aligns closely.\n\n${job.resumeAngle ? `Highlight: ${job.resumeAngle}\n\n` : ''}Best regards`
     );
     setSavedNotice(null);
-  }, [job]);
+  }, [job?.id, job?.canonicalKey, job?.rowId]);
 
   useEffect(() => {
     if (!job) return;
@@ -225,6 +237,74 @@ export default function JobAuditDrawer({
       setKitError('Network error while generating Apply Kit.');
     } finally {
       setLoadingKit(false);
+    }
+  };
+
+  const handleReverifyJd = async (useManualText = false) => {
+    if (!job) return;
+    setReverifying(true);
+    setReverifyNotice(null);
+    try {
+      const res = await fetch('/api/jobs/reverify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: job.id,
+          canonicalKey: job.canonicalKey,
+          rowId: job.rowId,
+          title: job.title,
+          company: job.company,
+          location: job.location || '',
+          salary: job.salary || '',
+          url: job.url || '',
+          existingDescription: job.descriptionSnippet || '',
+          manualDescription: useManualText ? manualJdText.trim() : '',
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        setReverifyNotice({
+          ok: false,
+          text: data?.error || `Could not re-verify JD (HTTP ${res.status}).`,
+        });
+        return;
+      }
+
+      if (data.updatedJob) {
+        if (data.updatedJob.dm) setDmDraft(data.updatedJob.dm);
+        if (data.updatedJob.emailDraft) setEmailDraft(data.updatedJob.emailDraft);
+        if (onJobUpdated) {
+          onJobUpdated(data.updatedJob as Partial<AuditableJob>);
+        }
+      }
+
+      if (data.fetchWarning) {
+        setShowManualJdInput(true);
+        setReverifyNotice({
+          ok: false,
+          text: data.fetchWarning,
+        });
+      } else {
+        setShowManualJdInput(false);
+        setManualJdText('');
+        setReverifyNotice({
+          ok: true,
+          text: `${
+            data.usedManualJd
+              ? 'Verified from pasted JD'
+              : data.fetchedFromUrl
+              ? 'Fetched live posting & verified full JD'
+              : 'Re-verified JD clauses'
+          } · Score ${data.updatedJob?.score ?? job.score}/100 (${data.engineUsed || 'AI'}).`,
+        });
+      }
+    } catch {
+      setReverifyNotice({
+        ok: false,
+        text: 'Network error while re-verifying job description.',
+      });
+    } finally {
+      setReverifying(false);
     }
   };
 
@@ -415,7 +495,7 @@ export default function JobAuditDrawer({
               {activeTab === 'overview' && (
                 <>
                   {/* Verified JD Clauses (Location, Salary, Experience, Expected Skills) */}
-                  {(job.jdClauses || job.salary || job.location) && (() => {
+                  {(() => {
                     const c = job.jdClauses;
                     const verifiedLoc = c?.verifiedLocation || job.location || 'Not specified';
                     const verifiedSal = c?.verifiedSalary || (job.salary && !/^(not listed|direct ats band|alert feed)$/i.test(job.salary) ? job.salary : '');
@@ -429,15 +509,101 @@ export default function JobAuditDrawer({
                         : 'Summary metadata';
                     return (
                       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                             <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                             Verified from job description
                           </h3>
-                          <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                            {readLabel}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                              {readLabel}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleReverifyJd(false)}
+                              disabled={reverifying}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw className={`h-3 w-3 ${reverifying ? 'animate-spin' : ''}`} />
+                              Re-Verify JD
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setShowManualJdInput((v) => !v)}
+                              disabled={reverifying}
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <FileText className="h-3 w-3" />
+                              Paste JD
+                            </button>
+                          </div>
                         </div>
+
+                        {reverifying && (
+                          <OperationProgress
+                            mode="inline"
+                            active={reverifying}
+                            title="Re-verifying full job description"
+                            subtitle="Fetching posting clauses, checking for hidden location/pay/skill rules, and updating score."
+                            contextLabel={job.url || `${job.title} @ ${job.company}`}
+                            stepIntervalMs={1600}
+                            steps={[
+                              {
+                                label: 'Fetching official posting & decoding full JD',
+                                detail: 'Reads Schema.org job data and full body prose safely.',
+                              },
+                              {
+                                label: 'Verifying location, salary, work-auth & expected skills',
+                                detail: 'Flags fake-remote headers and undisclosed requirements.',
+                              },
+                              {
+                                label: 'Re-scoring fit & saving to Neon Postgres',
+                                detail: 'Updates your job card and Apply Kit context immediately.',
+                              },
+                            ]}
+                          />
+                        )}
+
+                        {reverifyNotice && !reverifying && (
+                          <div
+                            className={`rounded-md px-3 py-2 text-xs border ${
+                              reverifyNotice.ok
+                                ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
+                                : 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
+                            }`}
+                          >
+                            {reverifyNotice.text}
+                          </div>
+                        )}
+
+                        {showManualJdInput && !reverifying && (
+                          <div className="space-y-2 pt-1">
+                            <textarea
+                              rows={4}
+                              value={manualJdText}
+                              onChange={(e) => setManualJdText(e.target.value)}
+                              placeholder="Paste the full job description text here (useful for LinkedIn/Naukri postings behind a login wall)..."
+                              className="w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-md p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                            />
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setShowManualJdInput(false)}
+                                className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleReverifyJd(true)}
+                                disabled={manualJdText.trim().length < 60}
+                                className="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50"
+                              >
+                                Verify Pasted JD
+                              </button>
+                            </div>
+                          </div>
+                        )}
 
                         {c?.locationMismatch && (
                           <div className="rounded-md bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-3 py-2 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2">
@@ -671,7 +837,30 @@ export default function JobAuditDrawer({
               {/* TAB 2: APPLY KIT (Unified Tailor + STAR Prep) */}
               {activeTab === 'apply_kit' && (
                 <div className="space-y-5">
-                  {!applyKit ? (
+                  {loadingKit ? (
+                    <OperationProgress
+                      mode="inline"
+                      active={loadingKit}
+                      title={`Building Apply Kit for ${job.company}`}
+                      subtitle="Grounding every bullet strictly in your verified proof metrics — zero invented claims."
+                      contextLabel={job.title}
+                      stepIntervalMs={2000}
+                      steps={[
+                        {
+                          label: 'Reading job description & expected skills',
+                          detail: 'Maps required skills and gaps directly from the verified JD clauses.',
+                        },
+                        {
+                          label: 'Matching against your verified proof metrics',
+                          detail: 'Selects only real numbers and outcomes from your Profile.',
+                        },
+                        {
+                          label: 'Drafting tailored bullets, cover note & screening Q&As',
+                          detail: 'Uses OpenRouter free models with automatic rotation.',
+                        },
+                      ]}
+                    />
+                  ) : !applyKit ? (
                     <div className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-3">
                       <Sparkles className="h-6 w-6 text-emerald-600 dark:text-emerald-400 mx-auto" />
                       <div className="space-y-1">
@@ -692,15 +881,7 @@ export default function JobAuditDrawer({
                         disabled={loadingKit}
                         className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                       >
-                        {loadingKit ? (
-                          <>
-                            <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Building Apply Kit...
-                          </>
-                        ) : (
-                          <>
-                            <Sparkles className="h-3.5 w-3.5" /> Generate Apply Kit
-                          </>
-                        )}
+                        <Sparkles className="h-3.5 w-3.5" /> Generate Apply Kit
                       </button>
                     </div>
                   ) : (

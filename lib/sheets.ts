@@ -482,6 +482,11 @@ export interface JobFieldPatch {
   markFollowUpSent?: boolean;
   lastReplySummary?: string;
   lastReplyClassification?: string;
+  location?: string;
+  salary?: string;
+  descriptionSnippet?: string;
+  jdClauses?: JdClauses;
+  subscores?: Record<string, unknown>;
 }
 
 export async function updateCloudSheetRowFields(
@@ -828,6 +833,21 @@ export function updateLocalJobRow(
     }
     if (patch.lastReplyClassification !== undefined) {
       raw[idx].lastReplyClassification = sanitizePlainField(patch.lastReplyClassification, 60);
+    }
+    if (patch.location !== undefined) {
+      raw[idx].location = sanitizePlainField(patch.location, 160);
+    }
+    if (patch.salary !== undefined) {
+      raw[idx].salary = sanitizePlainField(patch.salary, 120);
+    }
+    if (patch.descriptionSnippet !== undefined) {
+      raw[idx].descriptionSnippet = sanitizePlainField(patch.descriptionSnippet, 4000);
+    }
+    if (patch.jdClauses !== undefined) {
+      raw[idx].jdClauses = patch.jdClauses;
+    }
+    if (patch.subscores !== undefined) {
+      raw[idx].subscores = patch.subscores;
     }
     return writeRuntimeJsonFile('jobs-store.json', raw).ok;
   } catch (e) {

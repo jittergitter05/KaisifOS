@@ -1,9 +1,11 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { Play, Copy, Check, Plus, RefreshCw, AlertTriangle, Link2 } from 'lucide-react';
+import { Play, Copy, Check, Plus, RefreshCw, AlertTriangle, Link2, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { copyToClipboardSafe } from '@/lib/utils';
+import OperationProgress from '@/components/OperationProgress';
+import type { JdClauses } from '@/lib/jd-extractor.js';
 
 interface EvaluationResult {
   score: number;
@@ -31,6 +33,7 @@ interface EvaluationResult {
   };
   resume_angle: string;
   relocation_note: string;
+  jd_clauses?: JdClauses;
   engine_used: string;
   extracted_job?: {
     title: string;
@@ -255,14 +258,20 @@ export default function InteractiveEvaluator({
             id: `eval_${Date.now()}`,
             title,
             company,
-            location,
-            salary,
+            location: result.jd_clauses?.verifiedLocation || location,
+            salary: result.jd_clauses?.verifiedSalary || salary,
             score: result.score,
             reasons: result.match_reasons.join(' | '),
             gap: result.gap,
-            url: jobUrl.trim() || portfolioUrl,
+            url: jobUrl.trim() || '',
             dm: result.dm_draft,
+            emailDraft: result.cold_email_body
+              ? `Subject: ${result.cold_email_subject}\n\n${result.cold_email_body}`
+              : '',
             resumeAngle: result.resume_angle || `Lead with ${topMetric}`,
+            description: description.trim().slice(0, 4000),
+            subscores: result.subscores,
+            jdClauses: result.jd_clauses,
             status: result.score >= 90 ? 'SHORTLISTED' : 'NEW',
           },
         }),
@@ -491,47 +500,134 @@ export default function InteractiveEvaluator({
 
         {/* Right: Calm Verdict & Outreach */}
         <div className="lg:col-span-7 p-6 space-y-5 bg-slate-50/70 dark:bg-[#0E1422]">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800/80">
-            <div>
-              <div className="text-xs text-slate-500 dark:text-slate-400">
-                {verdictLabel} · <span className="font-mono text-[11px]">{result.engine_used}</span>
-              </div>
-              <div className="flex items-baseline gap-2 mt-1">
-                <span className={`text-3xl font-mono font-bold tabular-nums ${scoreColor}`}>
-                  {result.score}
-                </span>
-                <span className="text-xs font-mono text-slate-500 tabular-nums">/ 100</span>
-              </div>
+          {evaluating ? (
+            <div className="py-6">
+              <OperationProgress
+                mode="inline"
+                active={evaluating}
+                title={
+                  jobUrl.trim()
+                    ? 'Reading job posting & scoring fit'
+                    : 'Analyzing job description & scoring fit'
+                }
+                subtitle="Verifying true location, compensation, and expected skills against your profile."
+                contextLabel={jobUrl.trim() || `${title || 'Role'} @ ${company || 'Company'}`}
+                stepIntervalMs={1700}
+                steps={[
+                  {
+                    label: jobUrl.trim()
+                      ? 'Fetching job posting page & reading full JD'
+                      : 'Parsing job description & extracting clauses',
+                    detail: 'Checks for hidden location restrictions, salary bands, and expected skills.',
+                  },
+                  {
+                    label: 'Scoring across 4-Pillar Rubric',
+                    detail: 'Evaluates Role (/40), Skills (/30), Level (/15), and Location & Pay (/15).',
+                  },
+                  {
+                    label: 'Drafting tailored outreach notes',
+                    detail: 'Grounds LinkedIn DM and cold email strictly in verified metrics.',
+                  },
+                ]}
+              />
             </div>
+          ) : (
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800/80">
+                <div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {verdictLabel} · <span className="font-mono text-[11px]">{result.engine_used}</span>
+                  </div>
+                  <div className="flex items-baseline gap-2 mt-1">
+                    <span className={`text-3xl font-mono font-bold tabular-nums ${scoreColor}`}>
+                      {result.score}
+                    </span>
+                    <span className="text-xs font-mono text-slate-500 tabular-nums">/ 100</span>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-4 gap-3 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-2.5 shrink-0">
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Role</div>
-                <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                  {result.subscores.role_match}/40
+                <div className="grid grid-cols-4 gap-3 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-2.5 shrink-0">
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Role</div>
+                    <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {result.subscores.role_match}/40
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Skills</div>
+                    <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {result.subscores.skill_match ?? result.subscores.experience_match}/30
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Level</div>
+                    <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {result.subscores.seniority_match ?? Math.min(15, result.subscores.location_match)}
+                      /15
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Location</div>
+                    <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
+                      {result.subscores.comp_geo_match ?? result.subscores.salary_match}/15
+                    </div>
+                  </div>
                 </div>
               </div>
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Skills</div>
-                <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                  {result.subscores.skill_match ?? result.subscores.experience_match}/30
+
+              {result.jd_clauses && (
+                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] p-3.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      Verified from job description
+                    </span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      {result.jd_clauses.jdReadStatus === 'full_jd'
+                        ? 'Full JD'
+                        : result.jd_clauses.jdReadStatus === 'partial_jd'
+                        ? 'Partial JD'
+                        : 'Summary'}
+                    </span>
+                  </div>
+                  {result.jd_clauses.locationMismatch && (
+                    <div className="rounded bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 px-2.5 py-1.5 text-amber-800 dark:text-amber-200 flex items-start gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Location mismatch:</strong> JD body specifies{' '}
+                        {result.jd_clauses.verifiedLocation || result.jd_clauses.workMode}.
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 text-slate-700 dark:text-slate-300">
+                    <span>
+                      <span className="text-slate-500 dark:text-slate-400">Location: </span>
+                      <strong className="font-medium text-slate-900 dark:text-white">
+                        {result.jd_clauses.verifiedLocation || location || 'Unspecified'}
+                      </strong>
+                      {result.jd_clauses.workMode &&
+                      result.jd_clauses.workMode !== 'Unspecified' &&
+                      !(result.jd_clauses.verifiedLocation || '').toLowerCase().includes(result.jd_clauses.workMode.toLowerCase())
+                        ? ` · ${result.jd_clauses.workMode}`
+                        : ''}
+                    </span>
+                    <span>
+                      <span className="text-slate-500 dark:text-slate-400">Pay: </span>
+                      <strong className="font-mono font-medium text-slate-900 dark:text-white">
+                        {result.jd_clauses.verifiedSalary || 'Not disclosed'}
+                      </strong>
+                    </span>
+                    {result.jd_clauses.requiredExperience && (
+                      <span>
+                        <span className="text-slate-500 dark:text-slate-400">Exp: </span>
+                        <strong className="font-medium text-slate-900 dark:text-white">
+                          {result.jd_clauses.requiredExperience}
+                        </strong>
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Level</div>
-                <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                  {result.subscores.seniority_match ?? Math.min(15, result.subscores.location_match)}
-                  /15
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] text-slate-500 dark:text-slate-400">Location</div>
-                <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
-                  {result.subscores.comp_geo_match ?? result.subscores.salary_match}/15
-                </div>
-              </div>
-            </div>
-          </div>
+              )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
@@ -675,6 +771,8 @@ export default function InteractiveEvaluator({
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
       </div>
     </div>

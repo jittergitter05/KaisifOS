@@ -270,6 +270,15 @@ export async function POST(request: NextRequest) {
       const urlStr = sanitizeHttpUrl(job.url || '', 500);
       const canonicalKey = buildCanonicalJobKey(companyStr, titleStr, locationStr);
 
+      const descriptionSnippet = sanitizePlainField(
+        job.descriptionSnippet || job.description || '',
+        4000
+      );
+      const subscores =
+        job.subscores && typeof job.subscores === 'object' ? job.subscores : undefined;
+      const jdClauses =
+        job.jdClauses && typeof job.jdClauses === 'object' ? job.jdClauses : undefined;
+
       const record = {
         date: dateStr,
         id: idStr,
@@ -288,6 +297,9 @@ export async function POST(request: NextRequest) {
         dm: sanitizePlainField(job.dm || '', 1500),
         emailDraft: sanitizePlainField(job.emailDraft || '', 2000),
         resumeAngle: sanitizePlainField(job.resumeAngle || '', 500),
+        descriptionSnippet,
+        subscores,
+        jdClauses,
         status: safeStatus,
         evaluationStatus: 'LLM_SCORED' as const,
         needsLlmRetry: false,
@@ -312,6 +324,9 @@ export async function POST(request: NextRequest) {
             dm: record.dm,
             emailDraft: record.emailDraft,
             resumeAngle: record.resumeAngle,
+            descriptionSnippet: record.descriptionSnippet,
+            subscores: record.subscores,
+            jdClauses: record.jdClauses,
             status: record.status,
             evaluationStatus: 'LLM_SCORED',
             needsLlmRetry: false,

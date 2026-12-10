@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import JobAuditDrawer, { AuditableJob } from '@/components/JobAuditDrawer';
+import OperationProgress from '@/components/OperationProgress';
 import { safeExternalUrl } from '@/lib/utils';
 
 type WorkspaceTab = 'review' | 'pipeline' | 'followups';
@@ -403,6 +404,28 @@ export default function JobsWorkspacePage() {
           </button>
         </div>
       )}
+
+      <OperationProgress
+        mode="inline"
+        active={scanning}
+        title="Scanning your company career pages"
+        subtitle="Fetching live openings directly from tracked companies and verifying full job descriptions."
+        stepIntervalMs={3200}
+        steps={[
+          {
+            label: 'Checking tracked company career pages',
+            detail: 'Reads official ATS boards and company career sites directly.',
+          },
+          {
+            label: 'Reading full job descriptions & verifying clauses',
+            detail: 'Checks true location, work mode, compensation, and expected skills inside each JD.',
+          },
+          {
+            label: 'Scoring matches against your profile & saving',
+            detail: 'Runs the 4-Pillar Rubric via OpenRouter free models and deduplicates against existing jobs.',
+          },
+        ]}
+      />
 
       {/* Optional Collapsed Insights Strip */}
       {showInsights && (
@@ -1034,11 +1057,38 @@ export default function JobsWorkspacePage() {
 
               {addError && <div className="text-xs text-rose-600 dark:text-rose-400">{addError}</div>}
 
+              <OperationProgress
+                mode="inline"
+                active={addingJob}
+                title={
+                  addMode === 'url'
+                    ? 'Reading job description & scoring fit'
+                    : 'Parsing job alert email & scoring roles'
+                }
+                subtitle="Verifying location, salary, and expected skills before saving to your database."
+                contextLabel={addMode === 'url' ? addUrl.trim() || `${addTitle} @ ${addCompany}` : addEmailSubject || addEmailFrom}
+                stepIntervalMs={1800}
+                steps={[
+                  {
+                    label:
+                      addMode === 'url'
+                        ? 'Fetching full JD & extracting clauses'
+                        : 'Extracting role links & descriptions from alert email',
+                    detail: 'Detects hidden location, salary, experience, and expected skill clauses.',
+                  },
+                  {
+                    label: 'Scoring against your profile & drafting outreach',
+                    detail: 'Saves deduplicated record directly to Neon Postgres.',
+                  },
+                ]}
+              />
+
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-slate-800">
                 <Button
                   type="button"
                   variant="ghost"
                   onClick={() => setAddModalOpen(false)}
+                  disabled={addingJob}
                   className="text-xs"
                 >
                   Cancel
@@ -1068,6 +1118,15 @@ export default function JobsWorkspacePage() {
         onClose={() => setActiveJob(null)}
         onStatusChange={(nextStatus) => {
           if (activeJob) updateJobStage(activeJob, nextStatus);
+        }}
+        onJobUpdated={(patch) => {
+          if (!activeJob) return;
+          const updated: AuditableJob = { ...activeJob, ...patch };
+          setActiveJob(updated);
+          const key = activeJob.id || activeJob.canonicalKey || String(activeJob.rowId);
+          setJobs((prev) =>
+            prev.map((j) => ((j.id || j.canonicalKey || String(j.rowId)) === key ? updated : j))
+          );
         }}
         onFieldsSaved={(patch) => {
           if (!activeJob) return;

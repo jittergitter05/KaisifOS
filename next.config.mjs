@@ -7,6 +7,9 @@ const nextConfig = (phase) => ({
     (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
   poweredByHeader: false,
   reactStrictMode: true,
+  images: {
+    unoptimized: true,
+  },
   eslint: {
     ignoreDuringBuilds: false,
   },

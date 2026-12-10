@@ -8,6 +8,7 @@ import { extractJsonLdJobPostings, safePublicFetch } from '@/lib/career-scraper'
 import { decodeAndStripHtml } from '@/lib/eligibility';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 45;
 
 function inferCompanyFromHost(rawUrl: string): string {
   try {

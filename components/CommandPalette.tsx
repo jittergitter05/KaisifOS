@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import {
   Search,
   Briefcase,
+  FileCheck2,
   User,
   Settings,
   Home,
@@ -121,6 +122,17 @@ export default function CommandPalette({
         },
       },
       {
+        id: 'nav-resume',
+        label: 'Resume Studio (Audit · Compare · Skill-Up)',
+        hint: '/admin/resume',
+        section: 'Go to',
+        icon: FileCheck2,
+        perform: () => {
+          setOpen(false);
+          router.push('/admin/resume');
+        },
+      },
+      {
         id: 'nav-profile',
         label: 'Profile, Resume & Career Sources',
         hint: '/admin/profile',
@@ -222,7 +234,7 @@ export default function CommandPalette({
                 filtered[activeIndex].perform();
               }
             }}
-            placeholder="Jump to Jobs, Profile, Settings, or scan career pages..."
+            placeholder="Jump to Jobs, Resume Studio, Profile, Settings, or scan career pages..."
             className="flex-1 bg-transparent text-xs text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none border-0"
           />
           <button

@@ -138,6 +138,11 @@ export function updateNeonJobFields(
     markFollowUpSent?: boolean;
     lastReplySummary?: string;
     lastReplyClassification?: string;
+    location?: string;
+    salary?: string;
+    descriptionSnippet?: string;
+    jdClauses?: JdClauses;
+    subscores?: Record<string, unknown>;
   }
 ): Promise<boolean>;
 export function batchUpdateNeonJobStage(
@@ -176,4 +181,21 @@ export function updateNeonCareerSourceHealth(
   }
 ): Promise<boolean>;
 export function deleteNeonCareerSource(id: string): Promise<boolean>;
+
+export interface NeonResumeVersion {
+  id: string;
+  label: string;
+  sourceChannel: string;
+  rawText: string;
+  parsed: Record<string, unknown>;
+  audit: Record<string, unknown>;
+  overallScore: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function listNeonResumes(limit?: number): Promise<NeonResumeVersion[] | null>;
+export function upsertNeonResume(record: Partial<NeonResumeVersion> & { id: string; label: string; rawText: string }): Promise<boolean>;
+export function deleteNeonResume(id: string): Promise<boolean>;
+
 

@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
 import type { JdClauses } from '@/lib/jd-extractor.js';
+import OperationProgress from '@/components/OperationProgress';
 
 interface IngestedOutcome {
   id: string;
@@ -465,6 +466,36 @@ export default function ClipJobPage() {
                 </div>
               </div>
             )}
+
+            <OperationProgress
+              mode="inline"
+              active={submitting}
+              title={
+                mode === 'job_form'
+                  ? 'Reading full job description & scoring role'
+                  : 'Parsing job alert email & scoring listings'
+              }
+              subtitle="Checking true location, pay, and expected skill clauses before saving to Neon Postgres."
+              contextLabel={
+                mode === 'job_form'
+                  ? url.trim() || `${title || 'Job'} @ ${company || 'Company'}`
+                  : emailSubject.trim() || emailFrom.trim()
+              }
+              stepIntervalMs={1800}
+              steps={[
+                {
+                  label:
+                    mode === 'job_form'
+                      ? 'Fetching JD & verifying location, salary & skill clauses'
+                      : 'Extracting job links & descriptions from alert email',
+                  detail: 'Flags fake-remote listings and hidden requirements automatically.',
+                },
+                {
+                  label: 'Scoring against your profile & drafting outreach',
+                  detail: 'Runs OpenRouter free models and deduplicates against existing jobs.',
+                },
+              ]}
+            />
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
               <button

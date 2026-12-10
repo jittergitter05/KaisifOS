@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Briefcase, User, Settings, LogOut, ArrowUpRight, Command } from 'lucide-react';
+import { Briefcase, FileCheck2, User, Settings, LogOut, ArrowUpRight, Command } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ThemeToggle from '@/components/ThemeToggle';
 import CommandPalette from '@/components/CommandPalette';
@@ -10,6 +10,7 @@ import { siteConfig } from '@/config/site';
 
 const NAV_ITEMS = [
   { href: '/admin/tracker', label: 'Jobs', icon: Briefcase },
+  { href: '/admin/resume', label: 'Resume Studio', icon: FileCheck2 },
   { href: '/admin/profile', label: 'Profile', icon: User },
   { href: '/admin/settings', label: 'Settings', icon: Settings },
 ];
@@ -142,7 +143,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#0B0F17]/95 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around py-1.5 backdrop-blur-md">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const isActive =
+              pathname === item.href ||
+              (item.href === '/admin/tracker' &&
+                (pathname.startsWith('/admin/digest') || pathname.startsWith('/admin/clip')));
             return (
               <Link
                 key={item.href}

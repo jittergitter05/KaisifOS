@@ -82,7 +82,10 @@ export async function POST(req: NextRequest) {
         ...cookieOpts,
         maxAge: 60 * 60 * 24 * 7,
       });
-      response.cookies.delete('kaisifos_locked');
+      response.cookies.set('kaisifos_locked', '', {
+        ...cookieOpts,
+        maxAge: 0,
+      });
       return response;
     }
 

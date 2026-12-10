@@ -2,7 +2,7 @@
   "name": "Shaik Kaisif Basha",
   "system_name": "KaisifOS",
   "email": "shaikkaisifbasha04@gmail.com",
-  "portfolio": "https://portjitterglitter.vercel.app",
+  "portfolio": "https://portjitterglitter.vercel.app/",
   "target_roles": [
     "Associate Product Manager",
     "Product Marketing Manager",
@@ -16,7 +16,7 @@
   "target_cities": [
     "Hyderabad"
   ],
-  "open_to_relocation": false,
+  "open_to_relocation": true,
   "enable_internshala": false,
   "enable_third_party_feeds": false,
   "relocation_preference": {
@@ -72,14 +72,18 @@
       "postman",
       "browserstack",
       "chargebee",
+      "phonepe",
+      "groww",
       "stripe",
       "vercel",
-      "cloudflare"
+      "cloudflare",
+      "rubrik"
     ],
     "lever": [
       "zepto",
       "cred",
       "meesho",
+      "keka",
       "mistral"
     ],
     "ashby": [
@@ -92,7 +96,9 @@
       "raycast"
     ],
     "smartrecruiters": [
-      "Visa"
+      "Visa",
+      "PublicisSapient",
+      "BoschGroup"
     ],
     "recruitee": [
       "framer"
