@@ -21,6 +21,7 @@ const AUTH_WALL_PATTERN =
   /\b(sign in to view|join linkedin|log in to continue|login required|access denied|enable javascript and cookies|cloudflare attention required|captcha)\b/i;
 
 export async function POST(req: NextRequest) {
+  const routeStart = Date.now();
   if (!isSameOriginRequest(req.headers)) {
     return NextResponse.json({ error: 'Cross-origin request blocked.' }, { status: 403 });
   }
@@ -72,6 +73,9 @@ export async function POST(req: NextRequest) {
     let resolvedDescription = manualDescription.length >= 60 ? manualDescription : existingDescription;
     let fetchedFromUrl = false;
     let fetchWarning: string | undefined;
+    let detectedPostedAt: string | null = null;
+    let detectedValidThrough: string | null = null;
+    let listingRemovedHttp = false;
 
     if (manualDescription.length < 60) {
       if (rawUrl) {
@@ -80,15 +84,21 @@ export async function POST(req: NextRequest) {
             'User-Agent': 'KaisifOS-JobVerifier/1.0 (+https://github.com)',
             Accept: 'text/html,application/xhtml+xml,application/json',
           },
-          timeoutMs: 8500,
+          timeoutMs: 3500,
           maxRedirects: 3,
         });
 
-        if (fetched.ok && fetched.text) {
+        if (fetched.status === 404 || fetched.status === 410) {
+          listingRemovedHttp = true;
+          resolvedDescription = `${resolvedDescription}\nThis job posting is no longer available (HTTP ${fetched.status} — position has been filled or closed).`.trim();
+          fetchWarning = `Official posting URL returned HTTP ${fetched.status} — this listing appears to be closed or removed.`;
+        } else if (fetched.ok && fetched.text) {
           const ldJobs = extractJsonLdJobPostings(fetched.text, fetched.finalUrl);
           if (ldJobs.length > 0 && ldJobs[0].description.length >= 120) {
             const j = ldJobs[0];
             resolvedDescription = j.description.slice(0, 14000);
+            if (j.postedAt) detectedPostedAt = j.postedAt;
+            if (j.validThrough) detectedValidThrough = j.validThrough;
             if (j.location && (!location || /^(not specified|remote|flexible|direct)/i.test(location))) {
               location = j.location;
             }
@@ -124,7 +134,7 @@ export async function POST(req: NextRequest) {
     }
 
     const usedManualJd = manualDescription.length >= 60;
-    if (!usedManualJd && !fetchedFromUrl && resolvedDescription.length < 60) {
+    if (!usedManualJd && !fetchedFromUrl && !listingRemovedHttp && resolvedDescription.length < 60) {
       return NextResponse.json({
         ok: true,
         persisted: false,
@@ -145,8 +155,11 @@ export async function POST(req: NextRequest) {
         location: location || 'Not specified',
         salary: salary || 'Not listed',
         description: resolvedDescription,
+        postedAt: detectedPostedAt,
+        validThrough: detectedValidThrough,
       },
-      profile
+      profile,
+      { totalBudgetMs: Math.max(2500, 7400 - (Date.now() - routeStart)) }
     );
 
     const verifiedLocation =

@@ -20,6 +20,13 @@ export interface JdClauses {
   niceToHaveSkills: string[];
   matchedCandidateSkills: string[];
   missingExpectedSkills: string[];
+  postedDate?: string | null;
+  validThrough?: string | null;
+  freshnessStatus?: 'fresh' | 'aging' | 'stale' | 'expired' | 'unknown';
+  freshnessLabel?: string;
+  ageDays?: number | null;
+  isStaleOrExpired?: boolean;
+  staleReason?: string;
 }
 
 export function extractJdClauses(
@@ -30,12 +37,17 @@ export function extractJdClauses(
     salary_min?: number | null;
     salary_max?: number | null;
     description?: string;
+    postedAt?: string | number | null;
+    datePosted?: string | number | null;
+    validThrough?: string | number | null;
+    date?: string | null;
   },
   profile?: {
     target_cities?: string[];
     min_salary_lpa?: number;
     min_salary_usd_annual?: number;
     skills?: string[];
+    max_job_age_days?: number;
   }
 ): JdClauses;
 

@@ -131,13 +131,16 @@ const ROLE_STOP_WORDS = new Set([
 export async function generateStructuredJSONWithLLM<T = Record<string, unknown>>(
   prompt: string,
   systemInstruction = 'Output strictly valid JSON with no markdown fences.',
-  _options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM' }
+  options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM'; totalBudgetMs?: number }
 ): Promise<{ data: T; engine_used: string; fallback_chain_status: FallbackChainStatus } | null> {
+  const safeBudget = Math.max(2500, Math.min(18000, options?.totalBudgetMs ?? 6800));
   const result = await callOpenRouterFreeJson<T>({
     prompt,
     systemInstruction,
-    maxAttempts: 5,
-    timeoutMs: 12000,
+    maxAttempts: 3,
+    timeoutMs: Math.min(5500, safeBudget),
+    totalBudgetMs: safeBudget,
+    maxTokens: 1200,
     temperature: 0.1,
     appTitle: 'KaisifOS Job Workspace',
   });
@@ -265,6 +268,8 @@ export function deterministicEvaluateJob(
     salary?: string;
     description?: string;
     reasons?: string;
+    postedAt?: string | number | null;
+    validThrough?: string | number | null;
   },
   profile: CandidateProfile
 ): JobEvaluationResult {
@@ -277,6 +282,8 @@ export function deterministicEvaluateJob(
       title: job.title,
       location: job.location,
       description: cleanDescription,
+      postedAt: job.postedAt,
+      validThrough: job.validThrough,
     },
     profile
   );
@@ -286,6 +293,8 @@ export function deterministicEvaluateJob(
       location: job.location,
       salary: job.salary,
       description: cleanDescription,
+      postedAt: job.postedAt,
+      validThrough: job.validThrough,
     },
     profile
   );
@@ -583,8 +592,17 @@ function ensureExactPillarReasonMarkers(
  * 2. Offline Deterministic 4-Pillar Rubric safety net
  */
 export async function evaluateJobWithFreeChain(
-  job: { title: string; company: string; location: string; salary: string; description: string },
-  profile: CandidateProfile
+  job: {
+    title: string;
+    company: string;
+    location: string;
+    salary: string;
+    description: string;
+    postedAt?: string | number | null;
+    validThrough?: string | number | null;
+  },
+  profile: CandidateProfile,
+  options?: { totalBudgetMs?: number }
 ): Promise<JobEvaluationResult> {
   const cleanDescription = decodeAndStripHtml(job.description || '');
   const cleanedJob = { ...job, description: cleanDescription };
@@ -853,7 +871,7 @@ Return JSON with exact evidence-first key order:
   const llmResponse = await generateStructuredJSONWithLLM<Record<string, unknown>>(
     prompt,
     'You are a technical recruiting intelligence system. Extract evidence first, cite only verified candidate proof, and return strictly valid JSON.',
-    { thinkingLevel: 'MEDIUM' }
+    { thinkingLevel: 'MEDIUM', totalBudgetMs: options?.totalBudgetMs }
   );
 
   if (

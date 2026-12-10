@@ -288,6 +288,94 @@ Skills: SQL, Python, GTM Strategy`;
         global.fetch = prevFetch;
       }
     });
+
+    it('demotes slow reasoning/thinking models below fast instruct models and strictly respects totalBudgetMs', async () => {
+      const { callOpenRouterFreeJson, resetOpenRouterFreeState } = await import(
+        '../lib/openrouter-free.js'
+      );
+      resetOpenRouterFreeState();
+
+      const attemptedModels = [];
+      const prevFetch = global.fetch;
+      global.fetch = vi.fn().mockImplementation(async (url, init) => {
+        if (String(url).includes('/api/v1/models')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                {
+                  id: 'deepseek/deepseek-r1-0528:free',
+                  pricing: { prompt: '0', completion: '0' },
+                  context_length: 131072,
+                },
+                {
+                  id: 'meta-llama/llama-3.3-70b-instruct:free',
+                  pricing: { prompt: '0', completion: '0' },
+                  context_length: 131072,
+                },
+              ],
+            }),
+          };
+        }
+
+        const body = JSON.parse(init.body);
+        attemptedModels.push(body.model);
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: '{"ok": true}' } }],
+          }),
+        };
+      });
+
+      try {
+        const fastRes = await callOpenRouterFreeJson({
+          prompt: 'Ping',
+          apiKey: 'sk-or-test',
+          maxAttempts: 3,
+          totalBudgetMs: 4000,
+        });
+        expect(fastRes.ok).toBe(true);
+        // Fast instruct model must be picked before deepseek-r1 reasoning model
+        expect(attemptedModels[0]).toBe('meta-llama/llama-3.3-70b-instruct:free');
+
+        // Verify strict totalBudgetMs exits cleanly without hanging on slow upstreams
+        resetOpenRouterFreeState();
+        global.fetch = vi.fn().mockImplementation(async (url, init) => {
+          if (String(url).includes('/api/v1/models')) {
+            return {
+              ok: true,
+              json: async () => ({
+                data: [
+                  { id: 'meta-llama/llama-3.3-70b-instruct:free', pricing: { prompt: '0', completion: '0' }, context_length: 131072 },
+                  { id: 'google/gemma-3-27b-it:free', pricing: { prompt: '0', completion: '0' }, context_length: 131072 },
+                ],
+              }),
+            };
+          }
+          return await new Promise((_, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('The operation was aborted due to timeout'));
+            });
+          });
+        });
+
+        const t0 = Date.now();
+        const budgetRes = await callOpenRouterFreeJson({
+          prompt: 'Timeout guard check',
+          apiKey: 'sk-or-test',
+          maxAttempts: 4,
+          timeoutMs: 1400,
+          totalBudgetMs: 2500,
+        });
+        const elapsed = Date.now() - t0;
+        expect(budgetRes.ok).toBe(false);
+        expect(elapsed).toBeLessThan(3500);
+      } finally {
+        resetOpenRouterFreeState();
+        global.fetch = prevFetch;
+      }
+    });
   });
 
   describe('Accuracy & End-to-End Hardening Upgrades', () => {

@@ -244,7 +244,12 @@ export default function ResumeStudioPage() {
 
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setBanner({ type: 'err', text: data?.error || `Audit failed (HTTP ${res.status}).` });
+        const msg =
+          data?.error ||
+          (res.status === 504
+            ? 'The server timed out while analyzing the resume (HTTP 504). Please retry or paste the resume text directly.'
+            : `Audit failed (HTTP ${res.status}).`);
+        setBanner({ type: 'err', text: msg });
         return;
       }
 
@@ -288,7 +293,12 @@ export default function ResumeStudioPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setBanner({ type: 'err', text: data?.error || 'Re-audit failed.' });
+        const msg =
+          data?.error ||
+          (res.status === 504
+            ? 'Re-audit timed out on the server (HTTP 504). Please retry in a moment.'
+            : `Re-audit failed (HTTP ${res.status}).`);
+        setBanner({ type: 'err', text: msg });
         return;
       }
       const updated = data.resume as SavedResumeVersion;

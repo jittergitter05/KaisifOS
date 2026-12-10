@@ -55,6 +55,8 @@ export interface RawScoutedJob {
   description: string;
   url: string;
   source: string;
+  postedAt?: string | number | null;
+  validThrough?: string | number | null;
   sourcesSeen?: Array<{ source: string; url: string; id?: string; seenAt?: string }>;
 }
 
@@ -219,6 +221,7 @@ async function fetchRemoteOK(tags: string[]): Promise<RawScoutedJob[]> {
       description: stripHtml(item.description || '').substring(0, 12000),
       url: item.url || `https://remoteok.com/l/${item.slug}`,
       source: 'RemoteOK',
+      postedAt: item.date || item.epoch || null,
     }));
 }
 
@@ -248,6 +251,7 @@ async function fetchRemotive(categories: string[], keywords: string[]): Promise<
             description: stripHtml(item.description || '').substring(0, 12000),
             url: String(item.url || ''),
             source: 'Remotive',
+            postedAt: item.publication_date ? String(item.publication_date) : null,
           });
         }
       } catch {
@@ -277,6 +281,7 @@ async function fetchRemotive(categories: string[], keywords: string[]): Promise<
             description: stripHtml(item.description || '').substring(0, 12000),
             url: String(item.url || ''),
             source: 'Remotive',
+            postedAt: item.publication_date ? String(item.publication_date) : null,
           });
         }
       }
@@ -318,6 +323,7 @@ async function fetchHimalayas(): Promise<RawScoutedJob[]> {
       description: stripHtml(item.description || item.excerpt || '').substring(0, 12000),
       url: String(item.applicationLink || item.guid || ''),
       source: 'Himalayas',
+      postedAt: item.pubDate || null,
     };
   });
 }
@@ -342,6 +348,7 @@ async function fetchArbeitnow(): Promise<RawScoutedJob[]> {
       description: stripHtml(item.description || '').substring(0, 12000),
       url: String(item.url || ''),
       source: 'Arbeitnow',
+      postedAt: item.created_at || null,
     };
   });
 }
@@ -361,6 +368,7 @@ async function fetchTheMuse(): Promise<RawScoutedJob[]> {
     description: stripHtml(item.contents || '').substring(0, 12000),
     url: String(item.refs?.landing_page || ''),
     source: 'TheMuse',
+    postedAt: item.publication_date ? String(item.publication_date) : null,
   }));
 }
 
@@ -434,6 +442,7 @@ async function fetchGreenhouseBoards(boards: string[]): Promise<BoardFetchResult
             description: stripHtml(job.content || `${job.title} at ${board}`).substring(0, 12000),
             url: String(job.absolute_url || ''),
             source: 'Greenhouse',
+            postedAt: job.first_published || job.updated_at || null,
           });
         }
       } catch (err) {
@@ -483,6 +492,7 @@ async function fetchLeverBoards(boards: string[]): Promise<BoardFetchResult> {
             description: stripHtml(job.descriptionPlain || job.description || '').substring(0, 12000),
             url: String(job.hostedUrl || ''),
             source: 'Lever',
+            postedAt: job.createdAt || null,
           });
         }
       } catch (err) {
@@ -530,6 +540,7 @@ async function fetchAshbyBoards(boards: string[]): Promise<BoardFetchResult> {
             description: stripHtml(job.descriptionHtml || `${job.title} at ${board}`).substring(0, 12000),
             url: String(job.jobUrl || ''),
             source: 'Ashby',
+            postedAt: job.publishedAt || job.publishedDate || null,
           });
         }
       } catch (err) {
@@ -1310,6 +1321,8 @@ export async function executeLiveScoutRun(options?: {
                 location: candidate.location,
                 salary: candidate.salary,
                 description: candidate.description,
+                postedAt: candidate.postedAt,
+                validThrough: candidate.validThrough,
               },
               profile
             ),
@@ -1322,6 +1335,8 @@ export async function executeLiveScoutRun(options?: {
             location: candidate.location,
             salary: candidate.salary,
             description: candidate.description,
+            postedAt: candidate.postedAt,
+            validThrough: candidate.validThrough,
           },
           profile
         );

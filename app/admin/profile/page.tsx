@@ -200,14 +200,19 @@ export default function ProfileWorkspacePage() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.parsed) {
-        throw new Error(data?.error || 'Could not parse resume PDF.');
+        const fallbackMsg =
+          res.status === 504
+            ? 'Resume parsing timed out on the server (HTTP 504). Please retry or paste your resume text.'
+            : `Could not parse resume PDF (HTTP ${res.status}).`;
+        throw new Error(data?.error || fallbackMsg);
       }
       if (profile) {
         hydrateFields({ ...profile, ...data.parsed }, true);
       }
+      const engineName = data.diagnostics?.engine_used || data.engine || 'parser';
       setNotice({
         ok: true,
-        text: `Extracted resume details (${data.engine || 'parser'}). Review below and click Save Changes.`,
+        text: `Extracted resume details (${engineName}). Review below and click Save Changes.`,
       });
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -233,19 +238,24 @@ export default function ProfileWorkspacePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: resumeText.trim() || undefined,
-          resumeUrl: driveLink.trim() || undefined,
+          driveUrl: driveLink.trim() || undefined,
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.parsed) {
-        throw new Error(data?.error || 'Could not parse resume.');
+        const fallbackMsg =
+          res.status === 504
+            ? 'Resume extraction timed out on the server (HTTP 504). Please retry.'
+            : `Could not parse resume (HTTP ${res.status}).`;
+        throw new Error(data?.error || fallbackMsg);
       }
       if (profile) {
         hydrateFields({ ...profile, ...data.parsed }, true);
       }
+      const engineName = data.diagnostics?.engine_used || data.engine || 'parser';
       setNotice({
         ok: true,
-        text: `Extracted resume details (${data.engine || 'parser'}). Review below and click Save Changes.`,
+        text: `Extracted resume details (${engineName}). Review below and click Save Changes.`,
       });
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });

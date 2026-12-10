@@ -20,6 +20,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
+import { evaluateListingFreshness } from '@/lib/eligibility';
 import type { JdClauses } from '@/lib/jd-extractor.js';
 import OperationProgress from '@/components/OperationProgress';
 
@@ -381,6 +382,19 @@ export default function JobAuditDrawer({
   };
 
   const applyHref = job ? safeExternalUrl(job.url) : '#';
+  const freshness = useMemo(() => {
+    if (!job) return null;
+    return evaluateListingFreshness(
+      {
+        title: job.title,
+        description: job.descriptionSnippet,
+        postedAt: job.jdClauses?.postedDate,
+        validThrough: job.jdClauses?.validThrough,
+        date: job.date,
+      },
+      { includeDiscoveryAge: true }
+    );
+  }, [job]);
   const defaultFollowUp = job
     ? `Hi ${job.company} team — following up on my application for ${job.title}. ${job.resumeAngle ? `Quick highlight: ${job.resumeAngle}. ` : ''}Would love to connect if the team is reviewing candidates this week.`
     : '';
@@ -407,7 +421,11 @@ export default function JobAuditDrawer({
                   <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
                     {job.company}
                     {job.location ? ` · ${job.location}` : ''}
-                    {job.date ? ` · ${job.date}` : ''}
+                    {freshness?.postedDate
+                      ? ` · Posted ${freshness.postedDate}`
+                      : job.date
+                      ? ` · Found ${job.date}`
+                      : ''}
                   </div>
                 </div>
                 <button
@@ -601,6 +619,25 @@ export default function JobAuditDrawer({
                               >
                                 Verify Pasted JD
                               </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {freshness?.isStaleOrExpired && (
+                          <div
+                            className={`rounded-md px-3 py-2 text-xs border flex items-start gap-2 ${
+                              freshness.isExpired
+                                ? 'bg-rose-50 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
+                                : 'bg-amber-50 dark:bg-amber-950/35 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200'
+                            }`}
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                            <div>
+                              <span className="font-semibold">
+                                Freshness guardrail ({freshness.label}):
+                              </span>{' '}
+                              {freshness.staleReason ||
+                                'This listing appears outdated or expired. Click Re-Verify JD or archive it before applying.'}
                             </div>
                           </div>
                         )}

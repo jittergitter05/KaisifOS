@@ -17,7 +17,7 @@ const nextConfig = (phase) => ({
     ignoreBuildErrors: false,
   },
   experimental: {
-    serverComponentsExternalPackages: ['googleapis', 'pg'],
+    serverComponentsExternalPackages: ['googleapis', 'pg', 'unpdf'],
     cpus: 1,
     workerThreads: false,
   },

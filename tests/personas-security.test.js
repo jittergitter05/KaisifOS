@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import {
   extractTextFromPdfBuffer,
+  extractTextFromPdfBufferAsync,
   isReadableResumeText,
   parseResumeInput,
   fetchGoogleDriveResume,
@@ -19,7 +20,12 @@ import { isSameOriginRequest, isAuthorizedRequest } from '../lib/auth';
 import { parseHistoryCsvRows } from '../lib/sheets';
 import { FORK_PROFILE_TEMPLATES } from '../lib/profile';
 import { extractJdClauses } from '../lib/jd-extractor.js';
-import { evaluateHardEligibility } from '../lib/eligibility.js';
+import {
+  evaluateHardEligibility,
+  evaluateListingFreshness,
+  normalizePostingDate,
+} from '../lib/eligibility.js';
+import { deterministicEvaluateJob } from '../lib/llm';
 import { analyzeResumeIntelligence, compareResumeAudits } from '../lib/resume-intelligence';
 
 const TEST_PROFILE = FORK_PROFILE_TEMPLATES.pm_growth;
@@ -634,5 +640,165 @@ Product Roadmapping, PRD / Spec Writing, Product Analytics, A/B Testing, SQL, GA
     expect(layoutSource).toContain("href: '/admin/resume'");
     expect(layoutSource).toContain("label: 'Resume Studio'");
   });
+
+  // Persona 17: Complex real-world PDFs & live Vercel timeout prevention regression guard
+  it('Persona 17: handles compact PDF streams via async extractor and enforces single-call budgeted studio route', async () => {
+    // Compact stream without newline before endstream (common in Canva / PDFKit / Chrome exports)
+    const contentStream =
+      'BT /F1 11 Tf 72 720 Td (Kaisif Ali — Product & Growth Manager | Bengaluru | SQL, GA4, Python, A/B Testing) Tj 0 -14 Td (Scaled qualified B2B pipeline by 185% and reduced onboarding drop-off by 31% across 40k users) Tj ET';
+    const deflated = zlib.deflateSync(Buffer.from(contentStream, 'latin1'));
+    const compactPdf = Buffer.concat([
+      Buffer.from('%PDF-1.7\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n', 'latin1'),
+      deflated,
+      Buffer.from('endstream\nendobj\n%%EOF', 'latin1'),
+    ]);
+
+    const extracted = await extractTextFromPdfBufferAsync(compactPdf);
+    expect(extracted).toContain('Kaisif Ali');
+    expect(extracted).toContain('185%');
+    expect(isReadableResumeText(extracted)).toBe(true);
+
+    const profilePage = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/profile/page.tsx'),
+      'utf8'
+    );
+    expect(profilePage).toContain('driveUrl: driveLink.trim()');
+
+    const studioApi = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/resume/studio/route.ts'),
+      'utf8'
+    );
+    expect(studioApi).toContain('extractTextFromPdfBufferAsync');
+    expect(studioApi).toContain('loadTrackedJobsFast');
+    expect(studioApi).not.toContain('getAllSheetRows');
+  });
+
+  // Persona 18: Stale, expired cohort-year, closed, and ghost ATS job freshness guardrails
+  it('Persona 18: blocks expired cohort-year jobs (e.g. [2025] Roblox APM), ghost ATS postings, and closed listings while allowing fresh active roles', () => {
+    const fixedNow = new Date('2026-07-08T00:00:00Z');
+
+    // 1. Real user-reported stale listing: [2025] Associate Product Manager - New Grad at Roblox
+    const robloxJob = {
+      title: '[2025] Associate Product Manager - New Grad',
+      company: 'Roblox',
+      location: 'Hyderabad / Remote',
+      date: '2026-07-07',
+      description:
+        'Join Roblox as a 2025 New Grad Associate Product Manager. Work on creator growth, SQL analytics, A/B experimentation, and GTM launches.',
+    };
+    const robloxFreshness = evaluateListingFreshness(robloxJob, { now: fixedNow });
+    expect(robloxFreshness.status).toBe('expired');
+    expect(robloxFreshness.expiredCohortYear).toBe(2025);
+    expect(robloxFreshness.isStaleOrExpired).toBe(true);
+    expect(robloxFreshness.hardBlocked).toBe(true);
+
+    const robloxEligibility = evaluateHardEligibility(robloxJob, TEST_PROFILE, { now: fixedNow });
+    expect(robloxEligibility.eligible).toBe(false);
+    expect(robloxEligibility.flags.staleOrExpiredBlocked).toBe(true);
+
+    // Deterministic evaluator caps expired listing score (never 100/100)
+    const robloxEval = deterministicEvaluateJob(
+      {
+        title: robloxJob.title,
+        company: robloxJob.company,
+        location: robloxJob.location,
+        description: robloxJob.description,
+      },
+      TEST_PROFILE
+    );
+    expect(robloxEval.score).toBeLessThanOrEqual(32);
+
+    // 2. Ghost Greenhouse job posted 120 days ago -> expired & blocked; 60 days ago -> stale & blocked
+    const ghostPostedDate = new Date(fixedNow.getTime() - 120 * 86400000).toISOString();
+    const ghostJob = {
+      title: 'Associate Product Manager',
+      company: 'Stripe',
+      location: 'Bengaluru, India',
+      postedAt: ghostPostedDate,
+      description: 'Own checkout conversion experiments, SQL funnels, and product roadmap in Bengaluru.',
+    };
+    const ghostFreshness = evaluateListingFreshness(ghostJob, { now: fixedNow });
+    expect(ghostFreshness.status).toBe('expired');
+    expect(ghostFreshness.ageDays).toBeGreaterThanOrEqual(119);
+    expect(ghostFreshness.hardBlocked).toBe(true);
+
+    const ghostEligibility = evaluateHardEligibility(ghostJob, TEST_PROFILE, { now: fixedNow });
+    expect(ghostEligibility.eligible).toBe(false);
+    expect(ghostEligibility.flags.staleOrExpiredBlocked).toBe(true);
+
+    const stale60Freshness = evaluateListingFreshness(
+      {
+        ...ghostJob,
+        postedAt: new Date(fixedNow.getTime() - 60 * 86400000).toISOString(),
+      },
+      { now: fixedNow }
+    );
+    expect(stale60Freshness.status).toBe('stale');
+    expect(stale60Freshness.hardBlocked).toBe(true);
+
+    // 3. Closed / filled listing notice & past deadline
+    const closedFreshness = evaluateListingFreshness(
+      {
+        title: 'Product Analyst',
+        description: 'Sorry, this position has been filled and is no longer accepting applications.',
+      },
+      { now: fixedNow }
+    );
+    expect(closedFreshness.status).toBe('expired');
+    expect(closedFreshness.hardBlocked).toBe(true);
+
+    const pastDeadlineFreshness = evaluateListingFreshness(
+      {
+        title: 'Growth Product Manager',
+        description: 'Application deadline: March 15, 2025. Own paid acquisition and lifecycle funnels.',
+      },
+      { now: fixedNow }
+    );
+    expect(pastDeadlineFreshness.status).toBe('expired');
+    expect(pastDeadlineFreshness.hardBlocked).toBe(true);
+
+    // 4. Relative Workday date normalization ("Posted 30+ Days Ago" & "Posted Today")
+    expect(normalizePostingDate('Posted Today', fixedNow)?.isoDate).toBe('2026-07-08');
+    const thirtyPlus = normalizePostingDate('Posted 30+ Days Ago', fixedNow);
+    expect(thirtyPlus?.isoDate).toBe('2026-06-08');
+    expect(thirtyPlus?.isApproximatePlus).toBe(true);
+
+    // 5. Fresh active job mentioning company founding year ("Founded in 2018") must NOT be falsely blocked
+    const freshPosted = new Date(fixedNow.getTime() - 3 * 86400000).toISOString();
+    const freshJob = {
+      title: 'Associate Product Manager',
+      company: 'Razorpay',
+      location: 'Hyderabad, India',
+      postedAt: freshPosted,
+      description:
+        'Founded in 2018, our payments team is hiring an Associate Product Manager with 1-2 years experience in SQL, GA4, A/B testing, and GTM.',
+    };
+    const freshCheck = evaluateListingFreshness(freshJob, { now: fixedNow });
+    expect(freshCheck.status).toBe('fresh');
+    expect(freshCheck.isStaleOrExpired).toBe(false);
+    expect(freshCheck.hardBlocked).toBe(false);
+
+    const freshEligibility = evaluateHardEligibility(freshJob, TEST_PROFILE, { now: fixedNow });
+    expect(freshEligibility.eligible).toBe(true);
+    expect(freshEligibility.flags.staleOrExpiredBlocked).toBe(false);
+
+    // 6. UI & scraper guardrail wiring check
+    const trackerPage = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/tracker/page.tsx'),
+      'utf8'
+    );
+    expect(trackerPage).toContain('evaluateListingFreshness');
+    expect(trackerPage).toContain('Hide stale');
+    expect(trackerPage).toContain('Archive stale');
+    expect(trackerPage).toContain('handleArchiveStaleReview');
+
+    const drawerPage = fs.readFileSync(
+      path.join(process.cwd(), 'components/JobAuditDrawer.tsx'),
+      'utf8'
+    );
+    expect(drawerPage).toContain('evaluateListingFreshness');
+    expect(drawerPage).toContain('Freshness guardrail');
+  });
 });
+
 

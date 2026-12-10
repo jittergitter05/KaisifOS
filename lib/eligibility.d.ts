@@ -3,7 +3,13 @@ export interface EligibilityJobInput {
   company?: string | { display_name?: string };
   location?: string;
   description?: string;
+  descriptionSnippet?: string;
   salary?: string;
+  postedAt?: string | number | null;
+  datePosted?: string | number | null;
+  validThrough?: string | number | null;
+  date?: string | null;
+  discoveredDate?: string | null;
 }
 
 export interface EligibilityProfileInput {
@@ -12,6 +18,24 @@ export interface EligibilityProfileInput {
   open_to_relocation?: boolean;
   experience_years?: number;
   experience_level?: string;
+  max_job_age_days?: number;
+}
+
+export interface ListingFreshnessResult {
+  status: 'fresh' | 'aging' | 'stale' | 'expired' | 'unknown';
+  label: string;
+  postedDate: string | null;
+  validThrough: string | null;
+  ageDays: number | null;
+  discoveryAgeDays: number | null;
+  postedSource: 'ats_field' | 'jd_text' | 'relative_text' | 'none';
+  expiredCohortYear: number | null;
+  isExpired: boolean;
+  isStale: boolean;
+  isStaleOrExpired: boolean;
+  isDiscoveryAged: boolean;
+  hardBlocked: boolean;
+  staleReason: string;
 }
 
 export interface HardEligibilityResult {
@@ -21,12 +45,14 @@ export interface HardEligibilityResult {
     workAuthBlocked: boolean;
     geoBlocked: boolean;
     seniorityBlocked: boolean;
+    staleOrExpiredBlocked: boolean;
     matchesTargetHub: boolean;
     isIndiaAccessibleRemote: boolean;
     hasStrictFresherBlocker: boolean;
     requiredYears: number | null;
     descriptionLength: number;
     hasThinDescription: boolean;
+    freshness: ListingFreshnessResult;
   };
 }
 
@@ -38,8 +64,17 @@ export function buildCanonicalJobKey(
   location?: string | null
 ): string;
 export function getSourceUrlPriority(sourceOrUrl: string | undefined | null): number;
+export function normalizePostingDate(
+  rawValue: string | number | null | undefined,
+  nowInput?: Date | string | number
+): { isoDate: string; ageDays: number; isApproximatePlus: boolean } | null;
+export function evaluateListingFreshness(
+  job?: EligibilityJobInput,
+  options?: { now?: Date; maxAgeDays?: number; includeDiscoveryAge?: boolean }
+): ListingFreshnessResult;
 export function evaluateHardEligibility(
   job: EligibilityJobInput,
-  profile: EligibilityProfileInput
+  profile: EligibilityProfileInput,
+  options?: { now?: Date; maxAgeDays?: number }
 ): HardEligibilityResult;
 

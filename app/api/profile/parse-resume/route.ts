@@ -99,14 +99,14 @@ export async function POST(req: NextRequest) {
     }
     const mode = body.mode as 'pdf_upload' | 'google_drive' | 'raw_text' | undefined;
 
-    if (mode === 'google_drive' || body.driveUrl) {
-      const driveUrl = String(body.driveUrl || '').trim();
-      if (!driveUrl) {
+    const rawDriveUrl = String(body.driveUrl || body.resumeUrl || '').trim();
+    if (mode === 'google_drive' || rawDriveUrl) {
+      if (!rawDriveUrl) {
         return NextResponse.json({ error: 'Please provide a valid Google Drive or Google Docs share URL.' }, { status: 400 });
       }
       const result = await parseResumeInput({
         sourceChannel: 'google_drive',
-        driveUrl,
+        driveUrl: rawDriveUrl,
         currentProfile,
       });
       return NextResponse.json(result);

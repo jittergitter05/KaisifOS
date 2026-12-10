@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import JobAuditDrawer, { AuditableJob } from '@/components/JobAuditDrawer';
 import OperationProgress from '@/components/OperationProgress';
 import { safeExternalUrl } from '@/lib/utils';
+import { evaluateListingFreshness, type ListingFreshnessResult } from '@/lib/eligibility';
 
 type WorkspaceTab = 'review' | 'pipeline' | 'followups';
 
@@ -64,6 +65,8 @@ export default function JobsWorkspacePage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [hideStale, setHideStale] = useState<boolean>(false);
+  const [archivingStale, setArchivingStale] = useState<boolean>(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [activeJob, setActiveJob] = useState<AuditableJob | null>(null);
 
@@ -117,12 +120,55 @@ export default function JobsWorkspacePage() {
     }
   }, [fetchJobs]);
 
+  const freshnessByKey = useMemo(() => {
+    const map = new Map<string, ListingFreshnessResult>();
+    for (const j of jobs) {
+      const key = j.id || j.canonicalKey || String(j.rowId);
+      map.set(
+        key,
+        evaluateListingFreshness(
+          {
+            title: j.title,
+            description: j.descriptionSnippet,
+            postedAt: j.jdClauses?.postedDate,
+            validThrough: j.jdClauses?.validThrough,
+            date: j.date,
+          },
+          { includeDiscoveryAge: true }
+        )
+      );
+    }
+    return map;
+  }, [jobs]);
+
+  const getFreshness = useCallback(
+    (j: AuditableJob): ListingFreshnessResult | undefined =>
+      freshnessByKey.get(j.id || j.canonicalKey || String(j.rowId)),
+    [freshnessByKey]
+  );
+
+  const allNewJobs = useMemo(
+    () => jobs.filter((j) => (j.status || 'NEW') === 'NEW'),
+    [jobs]
+  );
+
+  const staleReviewJobs = useMemo(
+    () => allNewJobs.filter((j) => Boolean(getFreshness(j)?.isStaleOrExpired)),
+    [allNewJobs, getFreshness]
+  );
+
   const toReviewJobs = useMemo(
     () =>
-      jobs
-        .filter((j) => (j.status || 'NEW') === 'NEW')
-        .sort((a, b) => (b.score || 0) - (a.score || 0)),
-    [jobs]
+      allNewJobs
+        .filter((j) => (!hideStale ? true : !getFreshness(j)?.isStaleOrExpired))
+        .sort((a, b) => {
+          // Always sort fresh/active postings above expired or stale listings
+          const aStale = getFreshness(a)?.isStaleOrExpired ? 1 : 0;
+          const bStale = getFreshness(b)?.isStaleOrExpired ? 1 : 0;
+          if (aStale !== bStale) return aStale - bStale;
+          return (b.score || 0) - (a.score || 0);
+        }),
+    [allNewJobs, hideStale, getFreshness]
   );
 
   const followUpJobs = useMemo(
@@ -142,6 +188,7 @@ export default function JobsWorkspacePage() {
       .filter((j) => {
         if (stageFilter !== 'ALL' && j.status !== stageFilter) return false;
         if (stageFilter === 'ALL' && j.status === 'REJECTED') return false;
+        if (hideStale && getFreshness(j)?.isStaleOrExpired) return false;
         if (!q) return true;
         return (
           j.title.toLowerCase().includes(q) ||
@@ -153,8 +200,13 @@ export default function JobsWorkspacePage() {
           (j.jdClauses?.expectedSkills || []).some((s) => s.toLowerCase().includes(q))
         );
       })
-      .sort((a, b) => (b.score || 0) - (a.score || 0));
-  }, [jobs, searchQuery, stageFilter]);
+      .sort((a, b) => {
+        const aStale = getFreshness(a)?.isStaleOrExpired ? 1 : 0;
+        const bStale = getFreshness(b)?.isStaleOrExpired ? 1 : 0;
+        if (aStale !== bStale) return aStale - bStale;
+        return (b.score || 0) - (a.score || 0);
+      });
+  }, [jobs, searchQuery, stageFilter, hideStale, getFreshness]);
 
   // Insights stats (only computed cleanly when panel is open or used for counts)
   const insightStats = useMemo(() => {
@@ -263,6 +315,41 @@ export default function JobsWorkspacePage() {
         ok: false,
         text: (err as Error).message || 'Could not complete bulk update.',
       });
+    }
+  };
+
+  const handleArchiveStaleReview = async () => {
+    if (staleReviewJobs.length === 0 || archivingStale) return;
+    setArchivingStale(true);
+    setScanBanner(null);
+    const targets = staleReviewJobs.map((j) => ({
+      id: j.id,
+      canonicalKey: j.canonicalKey,
+      rowId: j.rowId,
+    }));
+    try {
+      const res = await fetch('/api/sheet-sync', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'batch_update', targets, status: 'REJECTED' }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || `Could not archive stale jobs (HTTP ${res.status}).`);
+      }
+      setSelectedIds(new Set());
+      setScanBanner({
+        ok: true,
+        text: `Archived ${targets.length} stale or expired listing${targets.length === 1 ? '' : 's'} out of your review queue.`,
+      });
+      await fetchJobs();
+    } catch (err) {
+      setScanBanner({
+        ok: false,
+        text: (err as Error).message || 'Could not archive stale jobs.',
+      });
+    } finally {
+      setArchivingStale(false);
     }
   };
 
@@ -537,78 +624,138 @@ export default function JobsWorkspacePage() {
         <>
           {/* TAB 1: TO REVIEW */}
           {activeTab === 'review' && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              {toReviewJobs.length === 0 ? (
-                <div className="p-12 text-center space-y-3">
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">
-                    You’re all caught up
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                    No unreviewed matches right now. Click <strong>Scan Career Pages</strong> to
-                    check your tracked companies for new openings.
-                  </p>
+            <div className="space-y-3">
+              {staleReviewJobs.length > 0 && (
+                <div className="rounded-lg border border-amber-200 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span>
+                      <strong>{staleReviewJobs.length}</strong> stale or expired listing
+                      {staleReviewJobs.length === 1 ? '' : 's'} detected in your queue (past cohort year or &gt;45d old).
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHideStale((v) => !v)}
+                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#111827] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 cursor-pointer"
+                    >
+                      {hideStale ? `Show stale (${staleReviewJobs.length})` : 'Hide stale'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleArchiveStaleReview}
+                      disabled={archivingStale}
+                      className="px-2.5 py-1 text-xs font-medium rounded bg-rose-600 hover:bg-rose-500 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {archivingStale ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Archive className="h-3 w-3" />
+                      )}
+                      Archive stale
+                    </button>
+                  </div>
                 </div>
-              ) : (
-                <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {toReviewJobs.map((job) => {
-                    const key = job.id || job.canonicalKey || String(job.rowId);
-                    const href = safeExternalUrl(job.url);
-                    return (
-                      <div
-                        key={key}
-                        className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setActiveJob(job)}
-                          className="flex-1 min-w-0 text-left cursor-pointer"
+              )}
+
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+                {toReviewJobs.length === 0 ? (
+                  <div className="p-12 text-center space-y-3">
+                    <p className="text-sm font-medium text-slate-900 dark:text-white">
+                      {hideStale && staleReviewJobs.length > 0
+                        ? 'No fresh unreviewed matches'
+                        : 'You’re all caught up'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+                      {hideStale && staleReviewJobs.length > 0
+                        ? `${staleReviewJobs.length} stale or expired listing${staleReviewJobs.length === 1 ? ' is' : 's are'} hidden. Archive them or click Scan Career Pages for fresh openings.`
+                        : 'No unreviewed matches right now. Click Scan Career Pages to check your tracked companies for new openings.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {toReviewJobs.map((job) => {
+                      const key = job.id || job.canonicalKey || String(job.rowId);
+                      const href = safeExternalUrl(job.url);
+                      const freshness = getFreshness(job);
+                      const isStaleOrExpired = Boolean(freshness?.isStaleOrExpired);
+                      return (
+                        <div
+                          key={key}
+                          className={`px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors ${
+                            isStaleOrExpired ? 'opacity-75' : ''
+                          }`}
                         >
-                          <div className="flex items-baseline gap-3">
-                            <span
-                              className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
-                                job.score >= 85
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : job.score >= 70
-                                  ? 'text-blue-600 dark:text-blue-400'
-                                  : 'text-amber-600 dark:text-amber-400'
-                              }`}
-                            >
-                              {job.score}
-                            </span>
-                            <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
-                              {job.title}
-                            </span>
-                          </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate pl-8">
-                            {job.company}
-                            {(job.jdClauses?.verifiedLocation || job.location)
-                              ? ` · ${job.jdClauses?.verifiedLocation || job.location}`
-                              : ''}
-                            {job.jdClauses?.verifiedSalary
-                              ? ` · ${job.jdClauses.verifiedSalary}`
-                              : ''}
-                            {job.jdClauses?.requiredExperience
-                              ? ` · ${job.jdClauses.requiredExperience}`
-                              : ''}
-                            {' · '}
-                            <span className="font-mono tabular-nums">{job.date}</span>
-                          </div>
-                          {(job.jdClauses?.locationMismatch ||
-                            (job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0)) && (
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                              {job.jdClauses?.locationMismatch && (
-                                <span className="text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1">
-                                  <AlertTriangle className="h-3 w-3" /> JD location mismatch
-                                </span>
-                              )}
-                              {job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0 && (
-                                <span className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                  Skills: {job.jdClauses.expectedSkills.slice(0, 4).join(' · ')}
-                                </span>
-                              )}
+                          <button
+                            type="button"
+                            onClick={() => setActiveJob(job)}
+                            className="flex-1 min-w-0 text-left cursor-pointer"
+                          >
+                            <div className="flex items-baseline gap-3">
+                              <span
+                                className={`font-mono text-sm font-bold tabular-nums shrink-0 ${
+                                  isStaleOrExpired
+                                    ? 'text-slate-400 dark:text-slate-500 line-through'
+                                    : job.score >= 85
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : job.score >= 70
+                                    ? 'text-blue-600 dark:text-blue-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {job.score}
+                              </span>
+                              <span className="text-sm font-medium text-slate-900 dark:text-white truncate">
+                                {job.title}
+                              </span>
                             </div>
-                          )}
-                        </button>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate pl-8">
+                              {job.company}
+                              {(job.jdClauses?.verifiedLocation || job.location)
+                                ? ` · ${job.jdClauses?.verifiedLocation || job.location}`
+                                : ''}
+                              {job.jdClauses?.verifiedSalary
+                                ? ` · ${job.jdClauses.verifiedSalary}`
+                                : ''}
+                              {job.jdClauses?.requiredExperience
+                                ? ` · ${job.jdClauses.requiredExperience}`
+                                : ''}
+                              {' · '}
+                              <span className="font-mono tabular-nums">
+                                {freshness?.postedDate
+                                  ? `Posted ${freshness.postedDate}`
+                                  : `Found ${job.date}`}
+                              </span>
+                            </div>
+                            {(isStaleOrExpired ||
+                              job.jdClauses?.locationMismatch ||
+                              (job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0)) && (
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 pl-8 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                {isStaleOrExpired && freshness && (
+                                  <span
+                                    className={`font-medium inline-flex items-center gap-1 ${
+                                      freshness.isExpired
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-600 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    <AlertTriangle className="h-3 w-3" /> {freshness.label}
+                                  </span>
+                                )}
+                                {job.jdClauses?.locationMismatch && (
+                                  <span className="text-amber-600 dark:text-amber-400 font-medium inline-flex items-center gap-1">
+                                    <AlertTriangle className="h-3 w-3" /> JD location mismatch
+                                  </span>
+                                )}
+                                {job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0 && (
+                                  <span className="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                    Skills: {job.jdClauses.expectedSkills.slice(0, 4).join(' · ')}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </button>
 
                         <div className="flex items-center gap-2 shrink-0 pl-8 sm:pl-0">
                           {href !== '#' && (
@@ -638,10 +785,11 @@ export default function JobsWorkspacePage() {
                           </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -675,6 +823,18 @@ export default function JobsWorkspacePage() {
                     ))}
                   </select>
 
+                  <button
+                    type="button"
+                    onClick={() => setHideStale((v) => !v)}
+                    className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
+                      hideStale
+                        ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    {hideStale ? 'Fresh only' : 'Hide stale'}
+                  </button>
+
                   {selectedIds.size > 0 && (
                     <button
                       type="button"
@@ -697,7 +857,7 @@ export default function JobsWorkspacePage() {
                         <th className="py-2.5 px-3 w-16">Score</th>
                         <th className="py-2.5 px-3">Role &amp; Company</th>
                         <th className="py-2.5 px-3 w-36">Stage</th>
-                        <th className="py-2.5 px-3 w-28 text-right">Date</th>
+                        <th className="py-2.5 px-3 w-36 text-right">Freshness / Date</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
@@ -710,10 +870,14 @@ export default function JobsWorkspacePage() {
                       ) : (
                         pipelineJobs.map((job) => {
                           const key = job.id || job.canonicalKey || String(job.rowId);
+                          const freshness = getFreshness(job);
+                          const isStaleOrExpired = Boolean(freshness?.isStaleOrExpired);
                           return (
                             <tr
                               key={key}
-                              className="hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors"
+                              className={`hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors ${
+                                isStaleOrExpired ? 'opacity-75' : ''
+                              }`}
                             >
                               <td className="py-3 pl-4 pr-2">
                                 <input
@@ -727,7 +891,9 @@ export default function JobsWorkspacePage() {
                               <td className="py-3 px-3 font-mono font-bold tabular-nums">
                                 <span
                                   className={
-                                    job.score >= 85
+                                    isStaleOrExpired
+                                      ? 'text-slate-400 dark:text-slate-500 line-through'
+                                      : job.score >= 85
                                       ? 'text-emerald-600 dark:text-emerald-400'
                                       : job.score >= 70
                                       ? 'text-blue-600 dark:text-blue-400'
@@ -755,6 +921,17 @@ export default function JobsWorkspacePage() {
                                       ? ` · ${job.jdClauses.verifiedSalary}`
                                       : ''}
                                   </div>
+                                  {isStaleOrExpired && freshness && (
+                                    <div
+                                      className={`text-[11px] font-medium mt-0.5 inline-flex items-center gap-1 ${
+                                        freshness.isExpired
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : 'text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      <AlertTriangle className="h-3 w-3" /> {freshness.label}
+                                    </div>
+                                  )}
                                   {job.jdClauses?.expectedSkills && job.jdClauses.expectedSkills.length > 0 && (
                                     <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate mt-0.5">
                                       {job.jdClauses.expectedSkills.slice(0, 3).join(' · ')}
@@ -779,7 +956,9 @@ export default function JobsWorkspacePage() {
                                 </select>
                               </td>
                               <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                {job.date}
+                                {freshness?.postedDate
+                                  ? `Posted ${freshness.postedDate}`
+                                  : `Found ${job.date}`}
                               </td>
                             </tr>
                           );

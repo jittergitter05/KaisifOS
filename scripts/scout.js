@@ -257,6 +257,8 @@ export function scoreJobDeterministic(job, profile) {
       location: job.location,
       salary: salaryText,
       description: cleanDescription,
+      postedAt: job.postedAt || job.datePosted,
+      validThrough: job.validThrough,
     },
     profile
   );
@@ -265,6 +267,8 @@ export function scoreJobDeterministic(job, profile) {
       title: job.title,
       location: job.location,
       description: cleanDescription,
+      postedAt: job.postedAt || job.datePosted,
+      validThrough: job.validThrough,
     },
     profile
   );
@@ -816,6 +820,7 @@ export async function fetchRemoteOKJobs(profile) {
           salary_max: item.salary_max || null,
           has_relocation: hasRelocation,
           tags: (item.tags || []).join(', '),
+          postedAt: item.date || item.epoch || null,
         });
       }
     } catch (err) {
@@ -858,6 +863,7 @@ export async function fetchRemotiveJobs(profile) {
           redirect_url: item.url || '',
           location: item.candidate_required_location || 'Remote / Worldwide',
           has_relocation: hasRelocation,
+          postedAt: item.publication_date || null,
         });
       }
     } catch (err) {
@@ -887,6 +893,7 @@ export async function fetchRemotiveJobs(profile) {
           redirect_url: item.url || '',
           location: item.candidate_required_location || 'Remote / Worldwide',
           has_relocation: hasRelocation,
+          postedAt: item.publication_date || null,
         });
       }
     } catch (_) {}
@@ -1000,6 +1007,7 @@ export async function fetchFreeHireAtsJobs(profile) {
             location: item.location?.name || 'Remote / Hybrid',
             has_relocation: /relocation|visa|sponsorship/i.test(desc),
             source_label: 'Greenhouse',
+            postedAt: item.first_published || item.updated_at || null,
           });
         }
       } catch (_) {}
@@ -1036,6 +1044,7 @@ export async function fetchFreeHireAtsJobs(profile) {
             location: item.categories?.location || 'Remote / Hybrid',
             has_relocation: /relocation|visa|sponsorship/i.test(desc),
             source_label: 'Lever',
+            postedAt: item.createdAt || null,
           });
         }
       } catch (_) {}
@@ -1071,6 +1080,7 @@ export async function fetchFreeHireAtsJobs(profile) {
             location: item.location || 'Remote',
             has_relocation: /relocation|visa|sponsorship/i.test(desc),
             source_label: 'Ashby',
+            postedAt: item.publishedAt || item.publishedDate || null,
           });
         }
       } catch (_) {}
@@ -1136,6 +1146,7 @@ export async function fetchFreeHireAtsJobs(profile) {
               location: loc,
               has_relocation: /relocation|visa\s*sponsor|sponsorship/i.test(finalDesc),
               source_label: 'Workable',
+              postedAt: item.published_on || item.created_at || null,
             });
           })
         );
@@ -1211,6 +1222,7 @@ export async function fetchFreeHireAtsJobs(profile) {
               location: loc,
               has_relocation: /relocation|visa\s*sponsor|sponsorship/i.test(finalDesc),
               source_label: 'SmartRecruiters',
+              postedAt: item.releasedDate || null,
             });
           })
         );
@@ -1252,6 +1264,7 @@ export async function fetchFreeHireAtsJobs(profile) {
             location: item.location || (item.remote ? 'Remote' : 'Hybrid'),
             has_relocation: /relocation|visa|sponsorship/i.test(desc),
             source_label: 'Recruitee',
+            postedAt: item.published_at || item.created_at || null,
           });
         }
       } catch (_) {}
@@ -1742,7 +1755,9 @@ export async function scoreJobWithOpenRouter(job, profile, apiKey, hooks = {}) {
     systemInstruction:
       'You are a recruiting intelligence system. Extract evidence first, cite only verified candidate proof, and return strictly valid JSON.',
     maxAttempts: 5,
-    timeoutMs: 11000,
+    timeoutMs: 9000,
+    totalBudgetMs: 18000,
+    maxTokens: 1400,
     temperature: 0.1,
     appTitle: 'KaisifOS Scheduled Scout',
     validate: (parsed) =>
@@ -1778,6 +1793,8 @@ export async function scoreJob(job, profile, _legacyUnused = null, baselineOverr
       title: job.title,
       location: job.location,
       description: decodeAndStripHtml(job.description || ''),
+      postedAt: job.postedAt || job.datePosted,
+      validThrough: job.validThrough,
     },
     profile
   );
@@ -2261,7 +2278,13 @@ async function main() {
     const preScored = prunedJobs.map((job) => ({
       job,
       eligibility: evaluateHardEligibility(
-        { title: job.title, location: job.location, description: job.description },
+        {
+          title: job.title,
+          location: job.location,
+          description: job.description,
+          postedAt: job.postedAt || job.datePosted,
+          validThrough: job.validThrough,
+        },
         profile
       ),
       baseline: scoreJobDeterministic(job, profile),

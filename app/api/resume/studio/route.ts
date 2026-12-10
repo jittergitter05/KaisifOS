@@ -3,13 +3,17 @@ import { cookies } from 'next/headers';
 import crypto from 'crypto';
 import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
-import { getAllSheetRows } from '@/lib/sheets';
+import {
+  getNeonPipelineJobs,
+  isNeonPostgresConfigured,
+  readRuntimeJsonFile,
+  type StoredJobRecord,
+} from '@/lib/sheets';
 import {
   deterministicParseResumeText,
-  extractTextFromPdfBuffer,
+  extractTextFromPdfBufferAsync,
   fetchGoogleDriveResume,
   isReadableResumeText,
-  parseResumeInput,
   ResumeInputError,
 } from '@/lib/resume-parser';
 import {
@@ -48,18 +52,32 @@ async function isAuthenticated(): Promise<boolean> {
   return isAuthorizedRequest(authCookie, lockedCookie);
 }
 
+async function loadTrackedJobsFast(): Promise<StoredJobRecord[]> {
+  if (isNeonPostgresConfigured()) {
+    try {
+      const neonJobs = await getNeonPipelineJobs({ includeRetryPending: true });
+      if (Array.isArray(neonJobs)) {
+        return neonJobs.slice(0, 150) as unknown as StoredJobRecord[];
+      }
+    } catch {
+      // Fall through cleanly to local fallback
+    }
+  }
+  const local = readRuntimeJsonFile<StoredJobRecord[]>('jobs-store.json', []);
+  return Array.isArray(local) ? local.slice(0, 150) : [];
+}
+
 export async function GET() {
   if (!(await isAuthenticated())) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   try {
-    const [resumes, sheetData] = await Promise.all([
+    const [resumes, richRecords] = await Promise.all([
       listSavedResumes(),
-      getAllSheetRows().catch(() => ({ richRecords: [] })),
+      loadTrackedJobsFast(),
     ]);
 
-    const richRecords = Array.isArray(sheetData.richRecords) ? sheetData.richRecords : [];
     const activeJobs = richRecords.filter((j) => j.status !== 'REJECTED');
     const uniqueCompanies = new Set(
       activeJobs.map((j) => (j.company || '').trim().toLowerCase()).filter(Boolean)
@@ -78,6 +96,7 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const routeStart = Date.now();
   if (!isSameOriginRequest(req.headers)) {
     return NextResponse.json({ error: 'Cross-origin request blocked.' }, { status: 403 });
   }
@@ -145,7 +164,7 @@ export async function POST(req: NextRequest) {
 
       sourceChannel = 'pdf_upload';
       rawText = actualPdf
-        ? extractTextFromPdfBuffer(buffer)
+        ? await extractTextFromPdfBufferAsync(buffer)
         : buffer.toString('utf8').slice(0, 100000);
 
       const defaultFileLabel = (file.name || 'Uploaded Resume')
@@ -194,19 +213,19 @@ export async function POST(req: NextRequest) {
         if (!id) {
           return NextResponse.json({ error: 'Provide a resume id to re-audit.' }, { status: 400 });
         }
-        const [saved, sheetData] = await Promise.all([
+        const [saved, trackedJobs] = await Promise.all([
           listSavedResumes(),
-          getAllSheetRows().catch(() => ({ richRecords: [] })),
+          loadTrackedJobsFast(),
         ]);
         const existing = saved.find((r) => r.id === id);
         if (!existing) {
           return NextResponse.json({ error: 'Saved resume version not found.' }, { status: 404 });
         }
-        const trackedJobs = Array.isArray(sheetData.richRecords) ? sheetData.richRecords : [];
         const freshAudit = await analyzeResumeIntelligence({
           rawText: existing.rawText,
           parsed: existing.parsed,
           trackedJobs,
+          totalBudgetMs: Math.max(2500, 7200 - (Date.now() - routeStart)),
         });
         const updatedRecord: SavedResumeVersion = {
           ...existing,
@@ -238,7 +257,7 @@ export async function POST(req: NextRequest) {
         try {
           const drivePayload = await fetchGoogleDriveResume(driveUrl);
           rawText = drivePayload.buffer
-            ? extractTextFromPdfBuffer(drivePayload.buffer)
+            ? await extractTextFromPdfBufferAsync(drivePayload.buffer)
             : drivePayload.text || '';
         } catch (driveErr) {
           throw new ResumeInputError((driveErr as Error).message, 400);
@@ -263,27 +282,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const [currentProfile, sheetData, existingResumes] = await Promise.all([
+    const [currentProfile, trackedJobs, existingResumes] = await Promise.all([
       getCandidateProfileAsync(),
-      getAllSheetRows().catch(() => ({ richRecords: [] })),
+      loadTrackedJobsFast(),
       listSavedResumes(),
     ]);
-    const trackedJobs = Array.isArray(sheetData.richRecords) ? sheetData.richRecords : [];
 
-    // Run structured parameter extraction and deep forensic intelligence audit in parallel to cut latency in half
-    const baselineParsed = deterministicParseResumeText(rawText, currentProfile).parsed;
-    const [parseResult, audit] = await Promise.all([
-      parseResumeInput({
-        sourceChannel,
-        rawText,
-        currentProfile,
-      }),
-      analyzeResumeIntelligence({
-        rawText,
-        parsed: baselineParsed,
-        trackedJobs,
-      }),
-    ]);
+    // Extract structured profile fields deterministically (<5ms) and dedicate the full fast OpenRouter budget
+    // to a single high-signal recruiter audit (eliminating concurrent free-tier 429s and Vercel 504 timeouts).
+    const baseline = deterministicParseResumeText(rawText, currentProfile);
+    const audit = await analyzeResumeIntelligence({
+      rawText,
+      parsed: baseline.parsed,
+      trackedJobs,
+      totalBudgetMs: Math.max(2500, 7200 - (Date.now() - routeStart)),
+    });
 
     const now = new Date().toISOString();
     const record: SavedResumeVersion = {
@@ -291,7 +304,7 @@ export async function POST(req: NextRequest) {
       label,
       sourceChannel,
       rawText: rawText.slice(0, 60000),
-      parsed: parseResult.parsed,
+      parsed: baseline.parsed,
       audit,
       overallScore: audit.overallScore,
       createdAt: now,
@@ -306,16 +319,24 @@ export async function POST(req: NextRequest) {
 
     let comparison = null;
     if (compareWithId) {
-      const baseline = existingResumes.find((r) => r.id === compareWithId);
-      if (baseline) {
-        comparison = compareResumeAudits(baseline.label, baseline.audit, record.label, record.audit);
+      const baselineVer = existingResumes.find((r) => r.id === compareWithId);
+      if (baselineVer) {
+        comparison = compareResumeAudits(baselineVer.label, baselineVer.audit, record.label, record.audit);
       }
     }
 
     return NextResponse.json({
       ok: true,
       resume: record,
-      diagnostics: parseResult.diagnostics,
+      diagnostics: {
+        source_channel: sourceChannel,
+        engine_used: audit.engineUsed,
+        char_count: rawText.length,
+        sections_detected: baseline.sections,
+        confidence_score: baseline.confidence,
+        extracted_text_preview: rawText.slice(0, 500),
+        warnings: [],
+      },
       comparison,
       storage,
     });

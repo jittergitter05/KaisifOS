@@ -14,6 +14,8 @@ export interface ScrapedCareerJob {
   description: string;
   url: string;
   source: string;
+  postedAt?: string | null;
+  validThrough?: string | null;
 }
 
 export interface CareerFetchResult {
@@ -187,6 +189,8 @@ export function extractJsonLdJobPostings(
           description: stripHtml(String(item.description || `${title} at ${company}`)).substring(0, 12000),
           url: resolvedUrl,
           source: 'Company Career Page',
+          postedAt: item.datePosted ? String(item.datePosted) : null,
+          validThrough: item.validThrough ? String(item.validThrough) : null,
         });
       }
     } catch {
@@ -268,6 +272,7 @@ export function extractNextDataJobPostings(
         )
       ).substring(0, 12000);
 
+      const rawPosted = item.datePosted || item.postedAt || item.publishedAt || item.createdAt || null;
       jobs.push({
         id: `career_${stableShortHash(`${resolvedUrl}::${title}`)}`,
         title,
@@ -277,6 +282,8 @@ export function extractNextDataJobPostings(
         description: desc,
         url: resolvedUrl,
         source: 'Company Career Page',
+        postedAt: rawPosted ? String(rawPosted) : null,
+        validThrough: item.validThrough ? String(item.validThrough) : null,
       });
     }
   } catch {
@@ -440,6 +447,7 @@ export async function fetchWorkableBoards(boards: string[]): Promise<CareerFetch
               ).substring(0, 12000),
               url: String(applyUrl),
               source: 'Workable',
+              postedAt: job.published_on || job.created_at ? String(job.published_on || job.created_at) : null,
             });
           })
         );
@@ -532,6 +540,7 @@ export async function fetchSmartRecruitersBoards(boards: string[]): Promise<Care
               ).substring(0, 12000),
               url: applyUrl,
               source: 'SmartRecruiters',
+              postedAt: job.releasedDate ? String(job.releasedDate) : null,
             });
           })
         );
@@ -597,6 +606,7 @@ export async function fetchRecruiteeBoards(boards: string[]): Promise<CareerFetc
             ).substring(0, 12000),
             url: String(applyUrl),
             source: 'Recruitee',
+            postedAt: job.published_at || job.created_at ? String(job.published_at || job.created_at) : null,
           });
         }
       } catch (err) {
@@ -645,6 +655,7 @@ export function extractWorkdayCxsJobs(
         description: `${String(item.title).trim()} at ${companyName} (${loc}). ${postedOn}${bulletFields}`.trim(),
         url: applyUrl,
         source: 'Workday ATS',
+        postedAt: item.postedOn ? String(item.postedOn) : null,
       };
     });
 }
@@ -745,6 +756,9 @@ export async function fetchWorkdayBoards(
               }
               if (info?.location) {
                 job.location = String(info.location).trim() || job.location;
+              }
+              if (info?.startDate) {
+                job.postedAt = String(info.startDate);
               }
             } catch {
               // Keep summary listing on detail fetch timeout

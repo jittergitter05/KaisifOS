@@ -22,6 +22,7 @@ function inferCompanyFromHost(rawUrl: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  const routeStart = Date.now();
   try {
     if (!isSameOriginRequest(req.headers)) {
       return NextResponse.json({ error: 'Cross-origin evaluation request blocked.' }, { status: 403 });
@@ -56,6 +57,8 @@ export async function POST(req: NextRequest) {
     const rawUrl = String(body.url || '').trim().slice(0, 600);
     let extractedFromUrl = false;
     let fetchWarning: string | undefined;
+    let postedAt: string | null = null;
+    let validThrough: string | null = null;
 
     // Optional URL auto-extraction via SSRF-safe public fetch when user pastes a job posting link
     if (rawUrl && /^https?:\/\//i.test(rawUrl) && description.length < 180) {
@@ -64,11 +67,14 @@ export async function POST(req: NextRequest) {
           'User-Agent': 'KaisifOS-JobReader/1.0 (+https://github.com)',
           Accept: 'text/html,application/xhtml+xml,application/json',
         },
-        timeoutMs: 7500,
+        timeoutMs: 3500,
         maxRedirects: 3,
       });
 
-      if (fetched.ok && fetched.text) {
+      if (fetched.status === 404 || fetched.status === 410) {
+        fetchWarning = `Job posting URL returned HTTP ${fetched.status} — this listing appears to be closed or removed.`;
+        description = `${description}\nThis job posting is no longer available (HTTP ${fetched.status} — position has been filled or closed).`.trim();
+      } else if (fetched.ok && fetched.text) {
         extractedFromUrl = true;
         const ldJobs = extractJsonLdJobPostings(fetched.text, fetched.finalUrl);
         if (ldJobs.length > 0) {
@@ -77,6 +83,8 @@ export async function POST(req: NextRequest) {
           if (!company) company = j.company;
           if (!location) location = j.location;
           if (!salary && j.salary && j.salary !== 'Direct Career Page') salary = j.salary;
+          if (j.postedAt) postedAt = j.postedAt;
+          if (j.validThrough) validThrough = j.validThrough;
           if (j.description.length > description.length) {
             description = j.description.slice(0, 12000);
           }
@@ -104,10 +112,14 @@ export async function POST(req: NextRequest) {
       location: location || 'Hyderabad / Remote',
       salary: salary || 'Not listed',
       description,
+      postedAt,
+      validThrough,
     };
 
     const profile = await getCandidateProfileAsync();
-    const evaluation = await evaluateJobWithFreeChain(job, profile);
+    const evaluation = await evaluateJobWithFreeChain(job, profile, {
+      totalBudgetMs: Math.max(2500, 7400 - (Date.now() - routeStart)),
+    });
     return NextResponse.json({
       ...evaluation,
       extracted_job: {

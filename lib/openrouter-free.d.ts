@@ -47,6 +47,7 @@ export declare function isStrictlyFreeOpenRouterModel(entry: unknown): boolean;
 export declare function getLiveOpenRouterFreeModels(options?: {
   forceRefresh?: boolean;
   apiKey?: string;
+  timeoutMs?: number;
 }): Promise<{
   models: OpenRouterFreeModelInfo[];
   source: string;
@@ -59,6 +60,8 @@ export declare function callOpenRouterFreeJson<T = Record<string, unknown>>(para
   apiKey?: string;
   maxAttempts?: number;
   timeoutMs?: number;
+  totalBudgetMs?: number;
+  maxTokens?: number;
   temperature?: number;
   appTitle?: string;
   validate?: (data: T) => boolean;
