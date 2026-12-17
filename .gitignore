@@ -20,3 +20,7 @@ npm-debug.log*
 *.log
 build-log.txt
 foo.txt
+
+# personal runtime data (use data/*.example.json as templates)
+data/profile.json
+data/jobs-store.json

@@ -1,5 +1,10 @@
 export const DEFAULT_OPERATOR_USER = 'operator';
-export const DEFAULT_OPERATOR_KEY = 'ksf-op-9x7v2q-local';
+export const AUTH_COOKIE_NAME = 'kaisifos_auth';
+export const SECURE_AUTH_COOKIE_NAME = '__Host-kaisifos_auth';
+export const LOCKED_COOKIE_NAME = 'kaisifos_locked';
+
+const DEFAULT_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 7;
+const MAX_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 export function isCustomAuthConfigured(): boolean {
   return Boolean(
@@ -21,6 +26,62 @@ export function hasPartialAuthConfig(): boolean {
 }
 
 /**
+ * Fails closed everywhere except when explicitly opted into open local dev via ALLOW_DEV_OPEN_ACCESS=1.
+ */
+export function isLocalOpenAccessEnabled(): boolean {
+  if (isCustomAuthConfigured() || hasPartialAuthConfig()) return false;
+  return (
+    process.env.ALLOW_DEV_OPEN_ACCESS === '1' &&
+    process.env.NODE_ENV !== 'production'
+  );
+}
+
+export function readAuthTokenFromCookies(store: {
+  get(name: string): { value: string } | undefined;
+}): string | undefined {
+  return store.get(SECURE_AUTH_COOKIE_NAME)?.value ?? store.get(AUTH_COOKIE_NAME)?.value;
+}
+
+function getEphemeralDevSecret(): string {
+  const g = globalThis as unknown as { __kaisifosEphemeralSecret?: string };
+  if (!g.__kaisifosEphemeralSecret) {
+    g.__kaisifosEphemeralSecret = `${crypto.randomUUID()}-${crypto.randomUUID()}`;
+  }
+  return g.__kaisifosEphemeralSecret;
+}
+
+function getSigningMaterial(): { subject: string; secret: string } | null {
+  if (hasPartialAuthConfig()) return null;
+
+  const explicitSessionSecret = (process.env.SESSION_SECRET || '').trim();
+  const adminUser = (process.env.ADMIN_USER || '').trim();
+  const adminPass = (process.env.ADMIN_PASS || '').trim();
+
+  if (adminUser && adminPass) {
+    return {
+      subject: adminUser,
+      secret: explicitSessionSecret || `${adminUser}\n${adminPass}`,
+    };
+  }
+
+  if (explicitSessionSecret) {
+    return {
+      subject: DEFAULT_OPERATOR_USER,
+      secret: explicitSessionSecret,
+    };
+  }
+
+  if (isLocalOpenAccessEnabled()) {
+    return {
+      subject: DEFAULT_OPERATOR_USER,
+      secret: getEphemeralDevSecret(),
+    };
+  }
+
+  return null;
+}
+
+/**
  * Constant-time string comparison to prevent timing side-channel attacks on HMAC tokens
  * and credential verification in Edge and Node runtimes.
  */
@@ -37,48 +98,85 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/**
- * Creates an HMAC signed token using ADMIN_USER and ADMIN_PASS (or non-breached local fork key).
- * Uses Web Crypto API to be 100% compatible with Next.js Edge Runtime (middleware).
- */
-export async function signToken(): Promise<string> {
-  const adminUser = (process.env.ADMIN_USER || '').trim() || DEFAULT_OPERATOR_USER;
-  const adminPass = (process.env.ADMIN_PASS || '').trim() || DEFAULT_OPERATOR_KEY;
-
+async function computeHmacHex(secret: string, payload: string): Promise<string> {
   const encoder = new TextEncoder();
-  const keyMaterial = encoder.encode(adminPass);
-  const data = encoder.encode(adminUser);
-
   const key = await crypto.subtle.importKey(
     'raw',
-    keyMaterial,
+    encoder.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
   );
-
-  const signature = await crypto.subtle.sign('HMAC', key, data);
-
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
   return Array.from(new Uint8Array(signature))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
 /**
- * Verifies if the provided token matches the expected HMAC signature using constant-time comparison.
+ * Creates an expiring HMAC-SHA256 session token (`v2.<iat>.<exp>.<sig>`) using SESSION_SECRET
+ * or configured ADMIN_USER/ADMIN_PASS. Compatible with Edge Runtime and Node.
+ */
+export async function signToken(
+  subjectOrTtl?: string | number,
+  maybeTtlSeconds?: number
+): Promise<string> {
+  const material = getSigningMaterial();
+  if (!material) {
+    throw new Error(
+      'Cannot sign session token without ADMIN_USER + ADMIN_PASS or SESSION_SECRET configured.'
+    );
+  }
+
+  const rawTtl =
+    typeof subjectOrTtl === 'number'
+      ? subjectOrTtl
+      : typeof maybeTtlSeconds === 'number'
+      ? maybeTtlSeconds
+      : DEFAULT_TOKEN_TTL_SECONDS;
+  const ttlSeconds = Math.max(1, Math.min(MAX_TOKEN_TTL_SECONDS, Math.floor(rawTtl)));
+  const subject =
+    typeof subjectOrTtl === 'string' && subjectOrTtl.trim()
+      ? subjectOrTtl.trim()
+      : material.subject;
+
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = iat + ttlSeconds;
+  const payload = `${subject}|${iat}|${exp}`;
+  const sig = await computeHmacHex(material.secret, payload);
+  return `v2.${iat}.${exp}.${sig}`;
+}
+
+/**
+ * Verifies an expiring v2 HMAC token (`v2.<iat>.<exp>.<sig>`) using constant-time comparison.
  */
 export async function verifyToken(token: string | undefined): Promise<boolean> {
   if (!token || hasPartialAuthConfig()) return false;
-  const expectedToken = await signToken();
-  return constantTimeEqual(token, expectedToken);
+  const material = getSigningMaterial();
+  if (!material) return false;
+
+  const parts = String(token).split('.');
+  if (parts.length !== 4 || parts[0] !== 'v2') return false;
+
+  const iat = Number(parts[1]);
+  const exp = Number(parts[2]);
+  const sig = parts[3];
+  if (!Number.isInteger(iat) || !Number.isInteger(exp) || !sig) return false;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (exp < nowSec || iat > nowSec + 60 || exp - iat > MAX_TOKEN_TTL_SECONDS + 5) {
+    return false;
+  }
+
+  const payload = `${material.subject}|${iat}|${exp}`;
+  const expectedSig = await computeHmacHex(material.secret, payload);
+  return constantTimeEqual(sig, expectedSig);
 }
 
 /**
  * Checks whether a request is authorized.
- * - If only one of ADMIN_USER or ADMIN_PASS is set, fails CLOSED for security.
- * - If custom ADMIN_USER & ADMIN_PASS are set in environment variables, requires a valid HMAC cookie.
- * - If running in a fresh fork / local environment without custom .env credentials, allows direct
- *   operator access unless the user explicitly locked the session via Sign Out.
+ * - Fails closed when misconfigured or when no auth env vars are set in production.
+ * - Open local bypass requires ALLOW_DEV_OPEN_ACCESS=1 outside production and unlocked session.
  */
 export async function isAuthorizedRequest(
   authCookieValue: string | undefined,
@@ -90,7 +188,7 @@ export async function isAuthorizedRequest(
   if (await verifyToken(authCookieValue)) {
     return true;
   }
-  if (!isCustomAuthConfigured() && lockedCookieValue !== '1') {
+  if (isLocalOpenAccessEnabled() && lockedCookieValue !== '1') {
     return true;
   }
   return false;

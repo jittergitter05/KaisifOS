@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import {
   CURATED_CAREER_PACKS,
   deleteCareerSourceById,
@@ -15,8 +20,8 @@ export const dynamic = 'force-dynamic';
 async function checkAuth(): Promise<boolean> {
   const cookieStore = cookies();
   return isAuthorizedRequest(
-    cookieStore.get('kaisifos_auth')?.value,
-    cookieStore.get('kaisifos_locked')?.value
+    readAuthTokenFromCookies(cookieStore),
+    cookieStore.get(LOCKED_COOKIE_NAME)?.value
   );
 }
 
@@ -67,18 +72,38 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, ...res });
     }
 
-    if (!body.career_url || typeof body.career_url !== 'string') {
+    const rawUrl = String(body.career_url || body.careersUrl || '').trim();
+    if (!rawUrl) {
       return NextResponse.json({ error: 'Please provide a valid career page URL.' }, { status: 400 });
     }
 
     const saved = await saveCareerSource({
       id: typeof body.id === 'string' ? body.id : undefined,
-      company_name: typeof body.company_name === 'string' ? body.company_name : undefined,
-      career_url: body.career_url,
-      adapter_type: typeof body.adapter_type === 'string' ? body.adapter_type : 'auto',
+      company_name:
+        typeof body.company_name === 'string'
+          ? body.company_name
+          : typeof body.companyName === 'string'
+          ? body.companyName
+          : undefined,
+      career_url: rawUrl,
+      adapter_type:
+        typeof body.adapter_type === 'string'
+          ? body.adapter_type
+          : typeof body.adapterType === 'string'
+          ? body.adapterType
+          : 'auto',
       adapter_config:
-        body.adapter_config && typeof body.adapter_config === 'object' ? body.adapter_config : {},
-      category_tag: typeof body.category_tag === 'string' ? body.category_tag : 'Direct Careers',
+        body.adapter_config && typeof body.adapter_config === 'object'
+          ? body.adapter_config
+          : body.adapterConfig && typeof body.adapterConfig === 'object'
+          ? body.adapterConfig
+          : {},
+      category_tag:
+        typeof body.category_tag === 'string'
+          ? body.category_tag
+          : typeof body.regionTag === 'string'
+          ? body.regionTag
+          : 'Direct Careers',
       enabled: body.enabled !== false,
       last_checked_at: typeof body.last_checked_at === 'string' ? body.last_checked_at : null,
       last_status: typeof body.last_status === 'string' ? body.last_status : 'pending',

@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { evaluateJobWithFreeChain } from '@/lib/llm';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
-import { extractJsonLdJobPostings, safePublicFetch } from '@/lib/career-scraper';
-import { decodeAndStripHtml } from '@/lib/eligibility';
+import { extractSingleJobFromUrl } from '@/lib/career-scraper';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
@@ -29,8 +33,8 @@ export async function POST(req: NextRequest) {
     }
     const cookieStore = cookies();
     const isAuthed = await isAuthorizedRequest(
-      cookieStore.get('kaisifos_auth')?.value,
-      cookieStore.get('kaisifos_locked')?.value
+      readAuthTokenFromCookies(cookieStore),
+      cookieStore.get(LOCKED_COOKIE_NAME)?.value
     );
     const ip = extractClientIp(req.headers);
     const limitResult = checkRateLimit(
@@ -56,54 +60,66 @@ export async function POST(req: NextRequest) {
     let description = String(body.description || '').trim().slice(0, 12000);
     const rawUrl = String(body.url || '').trim().slice(0, 600);
     let extractedFromUrl = false;
+    let fetchBlocked = false;
+    let fetchClosed = false;
     let fetchWarning: string | undefined;
     let postedAt: string | null = null;
     let validThrough: string | null = null;
 
-    // Optional URL auto-extraction via SSRF-safe public fetch when user pastes a job posting link
+    // Auto-extract via direct ATS JSON APIs & SSRF-safe HTML/JSON-LD when a job URL is supplied without manual JD text
     if (rawUrl && /^https?:\/\//i.test(rawUrl) && description.length < 180) {
-      const fetched = await safePublicFetch(rawUrl, {
-        headers: {
-          'User-Agent': 'KaisifOS-JobReader/1.0 (+https://github.com)',
-          Accept: 'text/html,application/xhtml+xml,application/json',
-        },
-        timeoutMs: 3500,
-        maxRedirects: 3,
-      });
-
-      if (fetched.status === 404 || fetched.status === 410) {
-        fetchWarning = `Job posting URL returned HTTP ${fetched.status} — this listing appears to be closed or removed.`;
-        description = `${description}\nThis job posting is no longer available (HTTP ${fetched.status} — position has been filled or closed).`.trim();
-      } else if (fetched.ok && fetched.text) {
+      const extracted = await extractSingleJobFromUrl(rawUrl);
+      if (extracted.closed) {
+        fetchClosed = true;
+        fetchWarning = extracted.error;
+        description = `${description}\n${extracted.error || 'This job posting is no longer available (position closed or removed).'}`.trim();
+      } else if (extracted.blocked) {
+        fetchBlocked = true;
+        fetchWarning = extracted.error;
+      } else if (extracted.ok && extracted.job) {
         extractedFromUrl = true;
-        const ldJobs = extractJsonLdJobPostings(fetched.text, fetched.finalUrl);
-        if (ldJobs.length > 0) {
-          const j = ldJobs[0];
-          if (!title) title = j.title;
-          if (!company) company = j.company;
-          if (!location) location = j.location;
-          if (!salary && j.salary && j.salary !== 'Direct Career Page') salary = j.salary;
-          if (j.postedAt) postedAt = j.postedAt;
-          if (j.validThrough) validThrough = j.validThrough;
-          if (j.description.length > description.length) {
-            description = j.description.slice(0, 12000);
-          }
-        } else {
-          const titleTag = fetched.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || '';
-          const h1Tag = fetched.text.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '';
-          const cleanH1 = decodeAndStripHtml(h1Tag).trim();
-          const cleanTitle = decodeAndStripHtml(titleTag).split(/[|–—-]/)[0]?.trim() || '';
-          if (!title) title = (cleanH1.length >= 4 && cleanH1.length <= 120 ? cleanH1 : cleanTitle) || 'Open Role';
-          if (!company) company = inferCompanyFromHost(fetched.finalUrl);
-          const mainMatch = fetched.text.match(/<(?:main|article)[^>]*>([\s\S]*?)<\/(?:main|article)>/i);
-          const extractedText = decodeAndStripHtml(mainMatch ? mainMatch[1] : fetched.text).slice(0, 12000);
-          if (extractedText.length > description.length) {
-            description = extractedText;
-          }
+        const j = extracted.job;
+        if (!title && j.title) title = j.title;
+        if (!company && j.company) company = j.company;
+        if (!location && j.location) location = j.location;
+        if ((!salary || salary === 'Not listed') && j.salary && j.salary !== 'Direct Career Page') {
+          salary = j.salary;
+        }
+        if (j.postedAt) postedAt = j.postedAt;
+        if (j.validThrough) validThrough = j.validThrough;
+        if ((j.description || '').length > description.length) {
+          description = String(j.description).slice(0, 12000);
         }
       } else {
-        fetchWarning = fetched.error || 'Could not read that URL directly — paste the job description text instead.';
+        fetchWarning =
+          extracted.error ||
+          'Could not read that URL directly — paste the job description text instead.';
       }
+    }
+
+    if (fetchBlocked && description.length < 80) {
+      return NextResponse.json({
+        eligible: false,
+        score: 0,
+        role_type: 'Unable to Verify (Blocked)',
+        hard_reject_reasons: [],
+        match_reasons: [],
+        gap: fetchWarning || 'Automated fetch was blocked by the target site. Paste the JD text manually to evaluate accurately.',
+        resume_angle: '',
+        dm_draft: '',
+        engine_used: 'URL Extraction Blocked',
+        fetch_blocked: true,
+        extracted_job: {
+          title: title || 'Blocked Job Page',
+          company: company || inferCompanyFromHost(rawUrl),
+          location: location || '',
+          salary: salary || 'Not listed',
+          url: rawUrl,
+          extracted_from_url: false,
+          fetch_blocked: true,
+          fetch_warning: fetchWarning,
+        },
+      });
     }
 
     const job = {
@@ -118,17 +134,22 @@ export async function POST(req: NextRequest) {
 
     const profile = await getCandidateProfileAsync();
     const evaluation = await evaluateJobWithFreeChain(job, profile, {
-      totalBudgetMs: Math.max(2500, 7400 - (Date.now() - routeStart)),
+      totalBudgetMs: Math.max(2500, 12000 - (Date.now() - routeStart)),
     });
     return NextResponse.json({
       ...evaluation,
+      fetch_blocked: false,
+      fetch_closed: fetchClosed,
       extracted_job: {
         title: job.title,
         company: job.company,
         location: job.location,
         salary: job.salary,
+        description: extractedFromUrl ? job.description.slice(0, 6000) : undefined,
         url: rawUrl || undefined,
         extracted_from_url: extractedFromUrl,
+        fetch_blocked: fetchBlocked,
+        fetch_closed: fetchClosed,
         fetch_warning: fetchWarning,
       },
     });

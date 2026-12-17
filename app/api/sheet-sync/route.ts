@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import {
   getAllSheetRows,
   getPublicStats,
@@ -20,6 +25,14 @@ import {
   getNeonTelemetrySummary,
   sanitizePlainField,
 } from '@/lib/sheets';
+import {
+  cleanupNeonWorkspaceData,
+  computeMetricsVersionHash,
+  getNeonPipelineJobs,
+} from '@/lib/neon-db.js';
+import { getCandidateProfileAsync } from '@/lib/profile';
+import { deterministicEvaluateJob } from '@/lib/llm';
+import { computePipelineStats } from '@/lib/stats';
 import { buildCanonicalJobKey, detectSource, sanitizeHttpUrl } from '@/lib/utils';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
 
@@ -46,8 +59,8 @@ export async function GET(request: NextRequest) {
 
   if (!isPublic) {
     const cookieStore = cookies();
-    const authCookie = cookieStore.get('kaisifos_auth')?.value;
-    const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+    const authCookie = readAuthTokenFromCookies(cookieStore);
+    const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
     if (!(await isAuthorizedRequest(authCookie, lockedCookie))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -97,6 +110,8 @@ export async function GET(request: NextRequest) {
             descriptionSnippet: rec.descriptionSnippet || '',
             subscores: rec.subscores || undefined,
             jdClauses: rec.jdClauses || undefined,
+            applyKit: (rec as unknown as { applyKit?: Record<string, unknown> }).applyKit || undefined,
+            metricsVersion: (rec as unknown as { metricsVersion?: string }).metricsVersion || '',
           }))
         : rows.slice(1).map((r, idx) => ({
             rowId: idx + 2,
@@ -114,9 +129,12 @@ export async function GET(request: NextRequest) {
             source: detectSource(r[1] || ''),
           }));
 
+    const stats = computePipelineStats(jobs);
+
     return NextResponse.json(
       {
         jobs,
+        stats,
         ...(includeRaw ? { rows, richRecords: richRecords || [] } : {}),
         telemetry,
         mode,
@@ -156,8 +174,8 @@ export async function POST(request: NextRequest) {
   }
 
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
   const isAuthed = await isAuthorizedRequest(authCookie, lockedCookie);
 
   if (!isAuthed) {
@@ -172,6 +190,72 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
     }
     const dirInfo = resolveRuntimeDataDir();
+
+    if (body.action === 'cleanup_workspace') {
+      const profile = await getCandidateProfileAsync({ bypassCache: true });
+      const cleanup = isNeonPostgresConfigured()
+        ? await cleanupNeonWorkspaceData(profile, {
+            archiveIneligibleNew: body.archiveIneligibleNew !== false,
+          })
+        : {
+            ok: false,
+            dedupMerged: 0,
+            archivedIneligible: 0,
+            scrubbedDrafts: 0,
+            migratedSources: 0,
+            cleanedProfileMetrics: false,
+            error: 'Neon Postgres is not configured.',
+          };
+      return NextResponse.json({
+        success: cleanup.ok,
+        ...cleanup,
+      });
+    }
+
+    if (body.action === 'regenerate_stale_drafts') {
+      const profile = await getCandidateProfileAsync({ bypassCache: true });
+      const currentMetricsVer = computeMetricsVersionHash(profile.key_metrics);
+      const jobsList = isNeonPostgresConfigured()
+        ? (await getNeonPipelineJobs({ includeRetryPending: true })) || []
+        : [];
+      let updatedCount = 0;
+      for (const job of jobsList) {
+        const hasPlaceholder =
+          /\[Hiring Manager|\[Your Name|\[Candidate|\bNothing\b|\.\./i.test(
+            `${job.dm || ''} ${job.emailDraft || ''} ${job.resumeAngle || ''} ${job.reasons || ''}`
+          );
+        const versionMismatch = Boolean(job.metricsVersion && job.metricsVersion !== currentMetricsVer);
+        const legacyUnversioned = !job.metricsVersion;
+        if (!hasPlaceholder && !versionMismatch && !legacyUnversioned) continue;
+        if (job.status === 'REJECTED') continue;
+        const fresh = deterministicEvaluateJob(
+          {
+            title: job.title,
+            company: job.company,
+            location: job.location,
+            salary: job.salary,
+            description: job.descriptionSnippet || `${job.title} at ${job.company}`,
+          },
+          profile
+        );
+        const ok = await updateNeonJobFields(
+          { id: job.id, canonicalKey: job.canonicalKey },
+          {
+            dm: fresh.dm_draft,
+            emailDraft: fresh.cold_email_body,
+            resumeAngle: fresh.resume_angle,
+            reasons: fresh.match_reasons.join(' | '),
+            metricsVersion: currentMetricsVer,
+          }
+        );
+        if (ok) updatedCount += 1;
+      }
+      return NextResponse.json({
+        success: true,
+        updatedCount,
+        metricsVersion: currentMetricsVer,
+      });
+    }
 
     if (body.action === 'batch_update' && Array.isArray(body.targets)) {
       const normalized = String(body.status || '').toUpperCase().trim();
@@ -394,6 +478,7 @@ export async function POST(request: NextRequest) {
       markFollowUpSent,
       lastReplySummary,
       lastReplyClassification,
+      appliedAt,
     } = body;
     const targetId = typeof id === 'string' && id.trim() ? id.trim().slice(0, 120) : undefined;
     const targetCanonicalKey =
@@ -443,6 +528,12 @@ export async function POST(request: NextRequest) {
       lastReplyClassification:
         lastReplyClassification !== undefined
           ? sanitizePlainField(lastReplyClassification, 60)
+          : undefined,
+      appliedAt:
+        appliedAt === null
+          ? null
+          : typeof appliedAt === 'string' && appliedAt.trim() && Number.isFinite(Date.parse(appliedAt))
+          ? new Date(appliedAt).toISOString()
           : undefined,
     };
 

@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  AUTH_COOKIE_NAME,
+  SECURE_AUTH_COOKIE_NAME,
+  LOCKED_COOKIE_NAME,
   signToken,
-  DEFAULT_OPERATOR_USER,
-  DEFAULT_OPERATOR_KEY,
   isCustomAuthConfigured,
+  isLocalOpenAccessEnabled,
   hasPartialAuthConfig,
   isSameOriginRequest,
   constantTimeEqual,
   getCookieSecurityOptions,
 } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { siteConfig } from '@/config/site';
 
 export const dynamic = 'force-dynamic';
@@ -19,6 +21,7 @@ export async function GET() {
   const profile = await getCandidateProfileAsync();
   return NextResponse.json({
     customAuthConfigured: isCustomAuthConfigured(),
+    localOpenAccess: isLocalOpenAccessEnabled(),
     partialAuthMisconfigured: hasPartialAuthConfig(),
     brandName: profile.system_name || siteConfig.name,
   });
@@ -34,14 +37,26 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            'Authentication is misconfigured: set BOTH ADMIN_USER and ADMIN_PASS (or remove both for local fork mode).',
+            'Authentication is misconfigured: set BOTH ADMIN_USER and ADMIN_PASS.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const customConfigured = isCustomAuthConfigured();
+    const localOpenAccess = isLocalOpenAccessEnabled();
+    if (!customConfigured && !localOpenAccess) {
+      return NextResponse.json(
+        {
+          error:
+            'Sign-in is locked until ADMIN_USER and ADMIN_PASS are configured (or ALLOW_DEV_OPEN_ACCESS=1 in local dev).',
         },
         { status: 503 }
       );
     }
 
     const ip = extractClientIp(req.headers);
-    const limitResult = checkRateLimit(`auth:login:${ip}`, 15, 5 * 60 * 1000);
+    const limitResult = await checkRateLimitAsync(`auth:login:${ip}`, 15, 5 * 60 * 1000);
     if (!limitResult.allowed) {
       return NextResponse.json(
         { error: `Too many login attempts. Retry in ${limitResult.retryAfterSeconds}s.` },
@@ -54,35 +69,34 @@ export async function POST(req: NextRequest) {
 
     const { username, password, quickAccess } = await req.json();
 
-    const adminUser = (process.env.ADMIN_USER || '').trim() || DEFAULT_OPERATOR_USER;
-    const adminPass = (process.env.ADMIN_PASS || '').trim() || DEFAULT_OPERATOR_KEY;
-    const customConfigured = isCustomAuthConfigured();
+    const adminUser = (process.env.ADMIN_USER || '').trim();
+    const adminPass = (process.env.ADMIN_PASS || '').trim();
 
     const userStr = typeof username === 'string' ? username.trim() : '';
     const passStr = typeof password === 'string' ? password.trim() : '';
 
     const isValidCredentials =
-      (constantTimeEqual(userStr, adminUser) && constantTimeEqual(passStr, adminPass)) ||
-      (!customConfigured &&
-        constantTimeEqual(userStr, 'admin') &&
-        constantTimeEqual(passStr, 'secret'));
-    const isQuickOperatorAccess = quickAccess === true && !customConfigured;
+      customConfigured &&
+      constantTimeEqual(userStr, adminUser) &&
+      constantTimeEqual(passStr, adminPass);
+    const isQuickOperatorAccess = quickAccess === true && localOpenAccess;
 
     if (isValidCredentials || isQuickOperatorAccess) {
       const response = NextResponse.json(
         {
           success: true,
-          mode: customConfigured ? 'cloud-secured' : 'fork-operator',
+          mode: customConfigured ? 'cloud-secured' : 'local-dev',
         },
         { status: 200 }
       );
       const token = await signToken();
       const cookieOpts = getCookieSecurityOptions(req.headers, req.url);
-      response.cookies.set('kaisifos_auth', token, {
+      const cookieName = cookieOpts.secure ? SECURE_AUTH_COOKIE_NAME : AUTH_COOKIE_NAME;
+      response.cookies.set(cookieName, token, {
         ...cookieOpts,
         maxAge: 60 * 60 * 24 * 7,
       });
-      response.cookies.set('kaisifos_locked', '', {
+      response.cookies.set(LOCKED_COOKIE_NAME, '', {
         ...cookieOpts,
         maxAge: 0,
       });

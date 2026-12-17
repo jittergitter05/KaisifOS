@@ -1,3 +1,5 @@
+import { checkNeonRateLimit, isNeonPostgresConfigured } from './neon-db.js';
+
 interface BucketEntry {
   count: number;
   resetAt: number;
@@ -71,4 +73,24 @@ export function extractClientIp(headers: Headers): string {
   const realIp = headers.get('x-real-ip')?.trim();
   if (realIp) return realIp.slice(0, 64);
   return 'local-client';
+}
+
+/**
+ * Durable distributed rate limiter backed by Neon Postgres (kaisifos_rate_limits)
+ * across serverless cold starts, with seamless in-memory fallback when unconfigured.
+ */
+export async function checkRateLimitAsync(
+  bucketKey: string,
+  limit: number,
+  windowMs: number
+): Promise<RateLimitResult> {
+  const mem = checkRateLimit(bucketKey, limit, windowMs);
+  if (!mem.allowed || !isNeonPostgresConfigured()) {
+    return mem;
+  }
+  try {
+    return (await checkNeonRateLimit(bucketKey, limit, windowMs)) ?? mem;
+  } catch {
+    return mem;
+  }
 }

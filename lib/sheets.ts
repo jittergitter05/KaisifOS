@@ -160,6 +160,13 @@ export function resolveReadableFilePath(filename: string): string | null {
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
+  const exampleCandidate = path.join(
+    BUNDLED_DATA_DIR,
+    filename.replace(/\.json$/i, '.example.json')
+  );
+  if (fs.existsSync(exampleCandidate)) {
+    return exampleCandidate;
+  }
   return null;
 }
 
@@ -1202,7 +1209,7 @@ export async function getPublicStats() {
     for (const row of dataRows) {
       const ts = parseIsoDateTimestamp(row[0]);
       const score = parseInt(row[4] || '0', 10);
-      const status = row[10] || 'NEW';
+      const status = String(row[10] || 'NEW').trim().toUpperCase();
 
       if (Number.isFinite(ts) && ts >= weekAgoMs) scoutedWeek++;
       if (score > 0) {
@@ -1210,7 +1217,7 @@ export async function getPublicStats() {
         scoreCount++;
       }
       if (score >= 90) highConvictionCount++;
-      if (['APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER', 'REJECTED'].includes(status)) applied++;
+      if (['APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER'].includes(status)) applied++;
       if (['REPLIED', 'INTERVIEW', 'OFFER'].includes(status)) replied++;
       if (['INTERVIEW', 'OFFER'].includes(status)) offersAndInterviews++;
     }

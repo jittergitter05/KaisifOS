@@ -43,6 +43,8 @@ export interface NeonPipelineJob {
   sourcesSeen: NeonSourceRef[];
   subscores?: Record<string, unknown>;
   jdClauses?: JdClauses;
+  applyKit?: Record<string, unknown>;
+  metricsVersion?: string;
   appliedAt?: string | null;
   lastFollowUpAt?: string | null;
   followUpCount?: number;
@@ -77,6 +79,8 @@ export interface NeonJobUpsertInput {
   resumeAngle?: string;
   subscores?: Record<string, unknown>;
   jdClauses?: JdClauses;
+  applyKit?: Record<string, unknown>;
+  metricsVersion?: string;
 }
 
 export interface NeonScoutRunTelemetry {
@@ -107,6 +111,7 @@ export interface NeonTelemetrySummary {
 export function sanitizePostgresErrorMessage(err: unknown): string;
 export function isNeonPostgresConfigured(): boolean;
 export function computeProfileVersionHash(profile: Partial<CandidateProfile>): string;
+export function computeMetricsVersionHash(keyMetrics: string[] | undefined): string;
 export function ensureNeonSchema(): Promise<boolean>;
 export function getNeonCanonicalStateMap(): Promise<Map<string, NeonCanonicalState>>;
 export function getNeonJobsPendingLlmRetry(limit?: number): Promise<NeonPipelineJob[]>;
@@ -143,6 +148,9 @@ export function updateNeonJobFields(
     descriptionSnippet?: string;
     jdClauses?: JdClauses;
     subscores?: Record<string, unknown>;
+    appliedAt?: string | null;
+    applyKit?: Record<string, unknown>;
+    metricsVersion?: string;
   }
 ): Promise<boolean>;
 export function batchUpdateNeonJobStage(
@@ -197,5 +205,31 @@ export interface NeonResumeVersion {
 export function listNeonResumes(limit?: number): Promise<NeonResumeVersion[] | null>;
 export function upsertNeonResume(record: Partial<NeonResumeVersion> & { id: string; label: string; rawText: string }): Promise<boolean>;
 export function deleteNeonResume(id: string): Promise<boolean>;
+
+export function checkNeonRateLimit(
+  bucket: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; remaining: number; retryAfterSeconds: number } | null>;
+
+export function archiveMissingOfficialBoardJobs(
+  companyPrefixes: string[],
+  activeNormalizedUrls: Set<string>
+): Promise<number>;
+
+export interface NeonWorkspaceCleanupResult {
+  ok: boolean;
+  dedupMerged: number;
+  archivedIneligible: number;
+  scrubbedDrafts: number;
+  migratedSources: number;
+  cleanedProfileMetrics: boolean;
+  error?: string;
+}
+
+export function cleanupNeonWorkspaceData(
+  profile: Partial<CandidateProfile> | null,
+  options?: { archiveIneligibleNew?: boolean }
+): Promise<NeonWorkspaceCleanupResult>;
 
 

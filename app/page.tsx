@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import FadeIn from '@/components/FadeIn';
-import { getCandidateProfileAsync } from '@/lib/profile';
+import { getCandidateProfileAsync, resolveCandidateGeoScope, sanitizeProofMetrics } from '@/lib/profile';
 import { listCareerSources } from '@/lib/career-sources';
 import { siteConfig } from '@/config/site';
 import InteractiveEvaluator from '@/components/InteractiveEvaluator';
@@ -25,9 +25,18 @@ export default async function Home() {
 
   // Strict public privacy boundary: never pass email, private webhooks, or internal ATS configs to public props
   const publicOwnerName = profile.name;
-  const publicMetrics = profile.key_metrics.slice(0, 5);
+  const publicMetrics = sanitizeProofMetrics(profile.key_metrics).slice(0, 6);
   const publicSkills = profile.skills.slice(0, 12);
-  const publicRoles = profile.target_roles.slice(0, 6);
+  const publicRoles = profile.target_roles;
+  const geoScope = resolveCandidateGeoScope(profile);
+  const geoScopeLabel =
+    geoScope === 'target_cities_only'
+      ? 'Target cities only'
+      : geoScope === 'target_cities_and_india_remote'
+      ? 'Target cities + India Remote only'
+      : geoScope === 'relocate_india'
+      ? 'Open to India relocation'
+      : 'Open to global relocation / remote';
   const publicPortfolio = hasPortfolio ? profile.portfolio : '';
 
   return (
@@ -172,7 +181,8 @@ export default async function Home() {
                       {profile.target_cities && profile.target_cities.length > 0
                         ? profile.target_cities.join(', ')
                         : 'Remote'}
-                      {profile.open_to_relocation ? ' · Open to relocation' : ' · Strict target hub / Remote'}
+                      {' · '}
+                      {geoScopeLabel}
                     </div>
                   </div>
                 </div>

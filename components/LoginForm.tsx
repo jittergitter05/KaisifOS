@@ -8,9 +8,11 @@ import ThemeToggle from '@/components/ThemeToggle';
 export default function LoginForm({
   brandName,
   customAuthConfigured,
+  localOpenAccess = false,
 }: {
   brandName: string;
   customAuthConfigured: boolean;
+  localOpenAccess?: boolean;
 }) {
   const [username, setUsername] = useState(customAuthConfigured ? '' : 'operator');
   const [password, setPassword] = useState('');
@@ -93,11 +95,13 @@ export default function LoginForm({
           <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
             {customAuthConfigured
               ? 'Enter your workspace credentials to manage jobs, career sources, and outreach.'
-              : 'Local mode is active. Enter directly in one click or sign in below.'}
+              : localOpenAccess
+              ? 'Local dev open mode is active. Enter directly in one click or sign in below.'
+              : 'Workspace access is locked: configure ADMIN_USER and ADMIN_PASS in your environment variables (or set ALLOW_DEV_OPEN_ACCESS=1 locally).'}
           </p>
         </div>
 
-        {!customAuthConfigured && (
+        {!customAuthConfigured && localOpenAccess && (
           <div className="space-y-2">
             <button
               type="button"

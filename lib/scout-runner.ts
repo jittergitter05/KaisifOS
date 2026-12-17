@@ -11,6 +11,7 @@ import {
   fetchRecruiteeBoards,
   fetchWorkdayBoards,
   enrichThinJobDescriptions,
+  scoreBoardPostingPriority,
 } from './career-scraper';
 import { scanManagedCareerSources } from './career-sources';
 import {
@@ -18,6 +19,7 @@ import {
   evaluateHardEligibility,
   buildCanonicalJobKey,
   getSourceUrlPriority,
+  normalizeApplyUrl,
 } from './eligibility';
 import { deterministicEvaluateJob, evaluateRoleWithLLM } from './llm';
 import type { JdClauses } from './jd-extractor.js';
@@ -36,6 +38,8 @@ import {
   upsertNeonCanonicalJob,
 } from './sheets';
 import {
+  archiveMissingOfficialBoardJobs,
+  computeMetricsVersionHash,
   getNeonCanonicalStateMap,
   getNeonJobsPendingLlmRetry,
   recordNeonScoutRun,
@@ -84,6 +88,8 @@ export interface ScoutRunSummary {
   hard_gate_reasons?: Record<string, number>;
   evaluated_count: number;
   committed_count: number;
+  retried_count?: number;
+  archived_closed_count?: number;
   queued_for_retry_count?: number;
   committed_jobs: Array<{
     id: string;
@@ -131,32 +137,12 @@ function resolveVerifiedJobMeta(
   return { location, salary };
 }
 
-function scoreAtsCandidateBeforeSlice(title: string, location: string): number {
-  const loc = String(location || '').toLowerCase();
-  const t = String(title || '').toLowerCase();
-  let score = 0;
-  if (/\b(hyderabad|telangana|secunderabad)\b/.test(loc)) score += 60;
-  else if (/\b(india|bengaluru|bangalore|mumbai|pune|gurgaon|gurugram|noida|chennai|delhi)\b/.test(loc))
-    score += 35;
-  else if (/\b(remote|worldwide|anywhere|global|distributed)\b/.test(loc)) score += 20;
-
-  if (
-    /\b(associate product|apm|product marketing|pmm|growth|founder|product analyst|product manager|marketing operations|digital content)\b/.test(
-      t
-    )
-  ) {
-    score += 30;
-  }
-  if (!/\b(senior|sr\.?|staff|principal|director|vp|vice president|head of)\b/.test(t)) {
-    score += 12;
-  }
-  return score;
-}
-
 interface BoardFetchResult {
   jobs: RawScoutedJob[];
   failedBoards?: string[];
   truncatedBoards?: number;
+  fullBoardPrefixes?: string[];
+  fullBoardActiveUrls?: string[];
 }
 
 async function timedFetch(
@@ -406,40 +392,73 @@ async function fetchFreeHireOptionalApi(): Promise<RawScoutedJob[]> {
   });
 }
 
-async function fetchGreenhouseBoards(boards: string[]): Promise<BoardFetchResult> {
+async function fetchGreenhouseBoards(
+  boards: string[],
+  profile: CandidateProfile
+): Promise<BoardFetchResult> {
   const results: RawScoutedJob[] = [];
   const failedBoards: string[] = [];
+  const fullBoardPrefixes: string[] = [];
+  const fullBoardActiveUrls: string[] = [];
   const activeBoards = boards.slice(0, MAX_ATS_BOARDS_PER_PROVIDER);
   const truncatedBoards = Math.max(0, boards.length - activeBoards.length);
 
   await Promise.all(
     activeBoards.map(async (board) => {
       try {
-        const res = await fetch(
+        let res = await fetch(
           `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs?content=true`,
           { signal: AbortSignal.timeout(6500) }
         );
+        if (res.status === 404) {
+          res = await fetch(
+            `https://boards-api.eu.greenhouse.io/v1/boards/${encodeURIComponent(board)}/jobs?content=true`,
+            { signal: AbortSignal.timeout(6500) }
+          );
+        }
         if (!res.ok) {
           failedBoards.push(`${board} (${res.status})`);
           return;
         }
         const data = await res.json();
         const allJobs = Array.isArray(data.jobs) ? data.jobs : [];
+        if (allJobs.length > 0 && allJobs.length <= 20) {
+          fullBoardPrefixes.push(`https://boards.greenhouse.io/${board.toLowerCase()}/jobs`);
+          for (const j of allJobs) {
+            if (j?.absolute_url) fullBoardActiveUrls.push(normalizeApplyUrl(String(j.absolute_url)));
+          }
+        }
         const sortedJobs = [...allJobs]
           .sort(
             (a: any, b: any) =>
-              scoreAtsCandidateBeforeSlice(b.title || '', b.location?.name || '') -
-              scoreAtsCandidateBeforeSlice(a.title || '', a.location?.name || '')
+              scoreBoardPostingPriority(
+                b.title || '',
+                b.location?.name || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              ) -
+              scoreBoardPostingPriority(
+                a.title || '',
+                a.location?.name || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              )
           )
-          .slice(0, 14);
+          .slice(0, 20);
+        const cleanCompany = board
+          .replace(/softwareprivatelimited$/i, '')
+          .replace(/[-_]+/g, ' ')
+          .replace(/\b\w/g, (c) => c.toUpperCase());
         for (const job of sortedJobs) {
           results.push({
             id: `greenhouse_${board}_${job.id}`,
             title: String(job.title || ''),
-            company: board.charAt(0).toUpperCase() + board.slice(1),
+            company: cleanCompany,
             location: String(job.location?.name || 'Remote / Hybrid'),
             salary: 'Direct ATS Band',
-            description: stripHtml(job.content || `${job.title} at ${board}`).substring(0, 12000),
+            description: stripHtml(job.content || `${job.title} at ${cleanCompany}`).substring(0, 12000),
             url: String(job.absolute_url || ''),
             source: 'Greenhouse',
             postedAt: job.first_published || job.updated_at || null,
@@ -451,12 +470,17 @@ async function fetchGreenhouseBoards(boards: string[]): Promise<BoardFetchResult
     })
   );
 
-  return { jobs: results, failedBoards, truncatedBoards };
+  return { jobs: results, failedBoards, truncatedBoards, fullBoardPrefixes, fullBoardActiveUrls };
 }
 
-async function fetchLeverBoards(boards: string[]): Promise<BoardFetchResult> {
+async function fetchLeverBoards(
+  boards: string[],
+  profile: CandidateProfile
+): Promise<BoardFetchResult> {
   const results: RawScoutedJob[] = [];
   const failedBoards: string[] = [];
+  const fullBoardPrefixes: string[] = [];
+  const fullBoardActiveUrls: string[] = [];
   const activeBoards = boards.slice(0, MAX_ATS_BOARDS_PER_PROVIDER);
   const truncatedBoards = Math.max(0, boards.length - activeBoards.length);
 
@@ -473,13 +497,31 @@ async function fetchLeverBoards(boards: string[]): Promise<BoardFetchResult> {
         }
         const data = await res.json();
         if (!Array.isArray(data)) return;
+        if (data.length > 0 && data.length <= 20) {
+          fullBoardPrefixes.push(`https://jobs.lever.co/${board.toLowerCase()}/`);
+          for (const j of data) {
+            if (j?.hostedUrl) fullBoardActiveUrls.push(normalizeApplyUrl(String(j.hostedUrl)));
+          }
+        }
         const sortedJobs = [...data]
           .sort(
             (a: any, b: any) =>
-              scoreAtsCandidateBeforeSlice(b.text || '', b.categories?.location || '') -
-              scoreAtsCandidateBeforeSlice(a.text || '', a.categories?.location || '')
+              scoreBoardPostingPriority(
+                b.text || '',
+                b.categories?.location || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              ) -
+              scoreBoardPostingPriority(
+                a.text || '',
+                a.categories?.location || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              )
           )
-          .slice(0, 12);
+          .slice(0, 20);
         for (const job of sortedJobs) {
           results.push({
             id: `lever_${board}_${job.id}`,
@@ -501,12 +543,17 @@ async function fetchLeverBoards(boards: string[]): Promise<BoardFetchResult> {
     })
   );
 
-  return { jobs: results, failedBoards, truncatedBoards };
+  return { jobs: results, failedBoards, truncatedBoards, fullBoardPrefixes, fullBoardActiveUrls };
 }
 
-async function fetchAshbyBoards(boards: string[]): Promise<BoardFetchResult> {
+async function fetchAshbyBoards(
+  boards: string[],
+  profile: CandidateProfile
+): Promise<BoardFetchResult> {
   const results: RawScoutedJob[] = [];
   const failedBoards: string[] = [];
+  const fullBoardPrefixes: string[] = [];
+  const fullBoardActiveUrls: string[] = [];
   const activeBoards = boards.slice(0, MAX_ATS_BOARDS_PER_PROVIDER);
   const truncatedBoards = Math.max(0, boards.length - activeBoards.length);
 
@@ -523,13 +570,31 @@ async function fetchAshbyBoards(boards: string[]): Promise<BoardFetchResult> {
         }
         const data = await res.json();
         const allJobs = Array.isArray(data.jobs) ? data.jobs : [];
+        if (allJobs.length > 0 && allJobs.length <= 20) {
+          fullBoardPrefixes.push(`https://jobs.ashbyhq.com/${board.toLowerCase()}/`);
+          for (const j of allJobs) {
+            if (j?.jobUrl) fullBoardActiveUrls.push(normalizeApplyUrl(String(j.jobUrl)));
+          }
+        }
         const sortedJobs = [...allJobs]
           .sort(
             (a: any, b: any) =>
-              scoreAtsCandidateBeforeSlice(b.title || '', b.location || '') -
-              scoreAtsCandidateBeforeSlice(a.title || '', a.location || '')
+              scoreBoardPostingPriority(
+                b.title || '',
+                b.location || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              ) -
+              scoreBoardPostingPriority(
+                a.title || '',
+                a.location || '',
+                '',
+                profile.target_cities,
+                profile.target_roles
+              )
           )
-          .slice(0, 12);
+          .slice(0, 20);
         for (const job of sortedJobs) {
           results.push({
             id: `ashby_${board}_${job.id}`,
@@ -549,7 +614,7 @@ async function fetchAshbyBoards(boards: string[]): Promise<BoardFetchResult> {
     })
   );
 
-  return { jobs: results, failedBoards, truncatedBoards };
+  return { jobs: results, failedBoards, truncatedBoards, fullBoardPrefixes, fullBoardActiveUrls };
 }
 
 async function fetchInternshalaHyderabad(profile: CandidateProfile): Promise<BoardFetchResult> {
@@ -640,18 +705,24 @@ async function fetchInternshalaHyderabad(profile: CandidateProfile): Promise<Boa
         }
       }
 
-      const parts = html.split('class="company generic_company');
-      for (let i = 1; i < parts.length && i <= 8; i++) {
+      const parts = html.split(/class=["'][^"']*company[^"']*generic_company[^"']*["']?/);
+      for (let i = 1; i < parts.length && i <= 10; i++) {
         const p = parts[i];
-        const hrefMatch = p.match(/class="job-title-href"[^>]*href="([^"]+)"[^>]*>\s*([^<]+)/);
+        const hrefMatch = p.match(/class=["'][^"']*job-title-href[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+          || p.match(/href=["'](\/job\/detail\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
         if (!hrefMatch) continue;
         const href = hrefMatch[1];
         const title = decodeAndStripHtml(hrefMatch[2] || '').trim();
+        const companyRaw = decodeAndStripHtml(
+          p.match(/class=["'][^"']*company-name[^"']*["'][^>]*>([\s\S]*?)<\/(?:p|div|span|a)>/i)?.[1] ||
+            p.match(/class=["'][^"']*link_display_like_text[^"']*["'][^>]*>([\s\S]*?)<\/(?:p|div|span|a)>/i)?.[1] ||
+            ''
+        ).trim();
         const company =
-          decodeAndStripHtml(
-            p.match(/class="company-name">\s*(?:<[^>]+>\s*)*([^<\n]+)/)?.[1] || ''
-          ).trim() || 'Unknown';
-        const rawId = href.match(/(\d+)$/)?.[1] || `${target.label}_${i}`;
+          companyRaw && !/^internshala$/i.test(companyRaw)
+            ? companyRaw
+            : title.match(/\bat\s+([A-Z][A-Za-z0-9&.\s-]{1,40})$/)?.[1]?.trim() || 'Hiring Partner';
+        const rawId = href.match(/(\d+)(?:\/)?$/)?.[1] || `${target.label}_${i}`;
         const id = `internshala_${rawId}`;
         if (title.length <= 3 || seen.has(id)) continue;
         seen.add(id);
@@ -946,6 +1017,13 @@ export async function executeLiveScoutRun(options?: {
   const enableInternshala = enableThirdPartyFeeds && profile.enable_internshala === true;
 
   const sourceHealth: Record<string, SourceHealthMetric> = {};
+  const closedCheckPrefixes: string[] = [];
+  const closedCheckActiveUrls = new Set<string>();
+  const collectBoardSnapshot = (res: BoardFetchResult): BoardFetchResult => {
+    for (const pref of res.fullBoardPrefixes || []) closedCheckPrefixes.push(pref);
+    for (const u of res.fullBoardActiveUrls || []) closedCheckActiveUrls.add(u);
+    return res;
+  };
 
   const [
     managedCareerScan,
@@ -987,13 +1065,21 @@ export async function executeLiveScoutRun(options?: {
       ? timedFetch('JSearch', () => fetchJSearchLive(profile), sourceHealth)
       : Promise.resolve([]),
     timedFetch('Company Career Pages', () => fetchCompanyCareerPages(careerUrls), sourceHealth),
-    timedFetch('Greenhouse', () => fetchGreenhouseBoards(ghBoards), sourceHealth),
-    timedFetch('Ashby', () => fetchAshbyBoards(ashbyBoards), sourceHealth),
-    timedFetch('Lever', () => fetchLeverBoards(leverBoards), sourceHealth),
+    timedFetch('Greenhouse', async () => collectBoardSnapshot(await fetchGreenhouseBoards(ghBoards, profile)), sourceHealth),
+    timedFetch('Ashby', async () => collectBoardSnapshot(await fetchAshbyBoards(ashbyBoards, profile)), sourceHealth),
+    timedFetch('Lever', async () => collectBoardSnapshot(await fetchLeverBoards(leverBoards, profile)), sourceHealth),
     timedFetch('Workable', () => fetchWorkableBoards(workableBoards), sourceHealth),
     timedFetch('SmartRecruiters', () => fetchSmartRecruitersBoards(smartRecruitersBoards), sourceHealth),
     timedFetch('Recruitee', () => fetchRecruiteeBoards(recruiteeBoards), sourceHealth),
-    timedFetch('Workday ATS', () => fetchWorkdayBoards(workdayBoards), sourceHealth),
+    timedFetch(
+      'Workday ATS',
+      () =>
+        fetchWorkdayBoards(workdayBoards, {
+          preferredCities: profile.target_cities,
+          targetRoles: profile.target_roles,
+        }),
+      sourceHealth
+    ),
     enableThirdPartyFeeds
       ? timedFetch('RemoteOK', () => fetchRemoteOK(remoteOkTags), sourceHealth)
       : Promise.resolve([]),
@@ -1061,7 +1147,7 @@ export async function executeLiveScoutRun(options?: {
     )
   );
   for (const r of ledgerData.rows.slice(1)) {
-    existingCanonicalKeys.add(buildCanonicalJobKey(String(r[3] || ''), String(r[2] || '')));
+    existingCanonicalKeys.add(buildCanonicalJobKey(String(r[3] || ''), String(r[2] || ''), String(r[4] || '')));
   }
 
   // Merge duplicates within the current multi-source batch by canonical key
@@ -1102,6 +1188,7 @@ export async function executeLiveScoutRun(options?: {
   }
 
   const unseen: RawScoutedJob[] = [];
+  const retriedCanonicalKeys = new Set<string>();
   for (const [cKey, job] of batchByCanonical.entries()) {
     const neonState = neonStateMap.get(cKey);
     if (neonState) {
@@ -1110,6 +1197,7 @@ export async function executeLiveScoutRun(options?: {
         canonicalDedupSaved += 1;
         continue;
       }
+      retriedCanonicalKeys.add(cKey);
     } else if (
       existingIds.has(job.id) ||
       seenJobIds.has(job.id) ||
@@ -1126,6 +1214,7 @@ export async function executeLiveScoutRun(options?: {
     const queuedRetryJobs = await getNeonJobsPendingLlmRetry(4).catch(() => []);
     for (const q of queuedRetryJobs) {
       if (!q.canonicalKey || batchByCanonical.has(q.canonicalKey)) continue;
+      retriedCanonicalKeys.add(q.canonicalKey);
       unseen.push({
         id: q.id,
         canonicalKey: q.canonicalKey,
@@ -1273,8 +1362,11 @@ export async function executeLiveScoutRun(options?: {
   }
 
   if (unseen.length > 0 && eligibleCandidates.length === 0) {
+    const scopeLabel =
+      (profile.target_cities || []).join('/') ||
+      (profile.geo_scope === 'global_remote' ? 'Global Remote' : 'target geo');
     warnings.push(
-      `All ${unseen.length} unseen postings were filtered out by strict ${(profile.target_cities || ['Hyderabad']).join('/')} & ${profile.experience_level} & target-role gates.`
+      `All ${unseen.length} unseen postings were filtered out by strict ${scopeLabel} & ${profile.experience_level} & target-role gates.`
     );
   }
 
@@ -1354,6 +1446,8 @@ export async function executeLiveScoutRun(options?: {
 
   const newlyEvaluatedIds: string[] = [];
   let queuedForRetryCount = 0;
+  let retriedCount = 0;
+  const metricsVersion = computeMetricsVersionHash(profile.key_metrics);
   let resolvedPersistenceMode: ScoutRunSummary['persistence_mode'] = neonConfigured
     ? 'neon-postgres'
     : cloudConfigured
@@ -1361,6 +1455,9 @@ export async function executeLiveScoutRun(options?: {
     : 'local-disk';
 
   for (const { candidate, evalResult } of evaluatedPairs) {
+    const isRetryCandidate = Boolean(
+      candidate.canonicalKey && retriedCanonicalKeys.has(candidate.canonicalKey)
+    );
     const isDeterministicFallback = String(evalResult.engine_used || '')
       .toLowerCase()
       .includes('deterministic');
@@ -1375,10 +1472,11 @@ export async function executeLiveScoutRun(options?: {
       if (candidate.canonicalKey) newlyEvaluatedIds.push(candidate.canonicalKey);
     }
 
-    // Effective commit threshold: minScore (80) for LLM-scored, or >= 72 for verified Hyderabad/Remote deterministic matches
+    // Effective commit threshold: minScore (80) for LLM-scored, or >= 72 for verified target-hub/Remote deterministic matches
     const effectiveThreshold = isDeterministicFallback ? Math.min(minScore, 72) : minScore;
 
     if (evalResult.score >= effectiveThreshold || needsLlmRetry) {
+      if (isRetryCandidate) retriedCount += 1;
       const status = evalResult.score >= 90 ? 'SHORTLISTED' : 'NEW';
       const verifiedMeta = resolveVerifiedJobMeta(
         candidate.location,
@@ -1408,6 +1506,7 @@ export async function executeLiveScoutRun(options?: {
           ? ({ ...evalResult.subscores } as Record<string, unknown>)
           : undefined,
         jdClauses: evalResult.jd_clauses,
+        metricsVersion,
       };
 
       const localWrite = appendLocalJobRecordDetailed(record);
@@ -1438,6 +1537,7 @@ export async function executeLiveScoutRun(options?: {
             resumeAngle: record.resumeAngle,
             subscores: record.subscores,
             jdClauses: record.jdClauses,
+            metricsVersion: record.metricsVersion,
           });
           neonSaved = Boolean(neonRes.ok);
         } catch (e) {
@@ -1466,7 +1566,7 @@ export async function executeLiveScoutRun(options?: {
         }
       }
 
-      if (evalResult.score >= effectiveThreshold) {
+      if (evalResult.score >= effectiveThreshold && !isRetryCandidate) {
         committedJobs.push({
           id: record.id,
           canonicalKey: record.canonicalKey,
@@ -1483,6 +1583,14 @@ export async function executeLiveScoutRun(options?: {
         });
       }
     }
+  }
+
+  let archivedClosedCount = 0;
+  if (neonConfigured && closedCheckPrefixes.length > 0 && closedCheckActiveUrls.size > 0) {
+    archivedClosedCount = await archiveMissingOfficialBoardJobs(
+      closedCheckPrefixes,
+      closedCheckActiveUrls
+    ).catch(() => 0);
   }
 
   // Persist seen IDs (only genuinely LLM-scored or hard-gate rejected roles; never deterministic fallback roles)
@@ -1552,6 +1660,8 @@ export async function executeLiveScoutRun(options?: {
     hard_gate_reasons: hardGateReasons,
     evaluated_count: candidatesToScore.length,
     committed_count: committedJobs.length,
+    retried_count: retriedCount,
+    archived_closed_count: archivedClosedCount,
     queued_for_retry_count: queuedForRetryCount,
     committed_jobs: committedJobs,
   };

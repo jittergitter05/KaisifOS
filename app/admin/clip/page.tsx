@@ -103,6 +103,8 @@ export default function ClipJobPage() {
   const [prefilledBanner, setPrefilledBanner] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [extractingUrl, setExtractingUrl] = useState(false);
+  const [extractNotice, setExtractNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<IngestResponse | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -218,6 +220,69 @@ export default function ClipJobPage() {
     }
   };
 
+  const handleAutoFillFromUrl = async () => {
+    const cleanUrl = url.trim();
+    if (!cleanUrl) return;
+    setExtractingUrl(true);
+    setExtractNotice(null);
+    setError(null);
+    try {
+      const res = await fetch('/api/evaluate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: cleanUrl,
+          title: title.trim(),
+          company: company.trim(),
+          location: location.trim(),
+          salary: salary.trim(),
+          description: '',
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(data?.error || `Could not inspect URL (HTTP ${res.status}).`);
+      }
+      const ext = data.extracted_job || {};
+      if (data.fetch_blocked) {
+        if (ext.company && !company.trim()) setCompany(ext.company);
+        setExtractNotice({
+          ok: false,
+          text:
+            ext.fetch_warning ||
+            'Target page blocked automated fetch (HTTP 401/403). Paste the job description below manually.',
+        });
+        return;
+      }
+      if (data.fetch_closed) {
+        setExtractNotice({
+          ok: false,
+          text: ext.fetch_warning || 'This role appears closed or removed.',
+        });
+      }
+      if (ext.title && ext.title !== 'Open Role') setTitle(ext.title);
+      if (ext.company && ext.company !== 'Target Company') setCompany(ext.company);
+      if (ext.location) setLocation(ext.location);
+      if (ext.salary && ext.salary !== 'Not listed') setSalary(ext.salary);
+      if (ext.description) setDescription(ext.description);
+      if (!data.fetch_closed) {
+        setExtractNotice({
+          ok: Boolean(ext.extracted_from_url),
+          text: ext.extracted_from_url
+            ? `Auto-filled JD clauses from ${ext.company || 'company'} posting (${data.score ?? 0}/100 preliminary fit). Review & click Score & Save.`
+            : ext.fetch_warning || 'Partial metadata extracted — paste remaining JD text below.',
+        });
+      }
+    } catch (err) {
+      setExtractNotice({
+        ok: false,
+        text: (err as Error).message || 'Could not auto-fill from URL.',
+      });
+    } finally {
+      setExtractingUrl(false);
+    }
+  };
+
   const resetForm = () => {
     setTitle('');
     setCompany('');
@@ -229,6 +294,7 @@ export default function ClipJobPage() {
     setEmailSubject('');
     setEmailBody('');
     setPrefilledBanner(false);
+    setExtractNotice(null);
     setError(null);
     setResult(null);
   };
@@ -367,20 +433,47 @@ export default function ClipJobPage() {
                     <label className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-1 block">
                       Job Posting URL (HTTPS)
                     </label>
-                    <input
-                      type="url"
-                      value={url}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        setUrl(v);
-                        if (!company) {
-                          const inferred = inferCompanyFromUrl(v);
-                          if (inferred) setCompany(inferred);
-                        }
-                      }}
-                      placeholder="https://www.naukri.com/job-listings-..."
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
-                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="url"
+                        value={url}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setUrl(v);
+                          if (!company) {
+                            const inferred = inferCompanyFromUrl(v);
+                            if (inferred) setCompany(inferred);
+                          }
+                        }}
+                        placeholder="https://www.naukri.com/job-listings-..."
+                        className="flex-1 min-w-0 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleAutoFillFromUrl}
+                        disabled={extractingUrl || !/^https?:\/\//i.test(url.trim())}
+                        className="h-8 px-2.5 text-xs shrink-0"
+                      >
+                        {extractingUrl ? (
+                          <Loader2 className="h-3 w-3 animate-spin mr-1" />
+                        ) : (
+                          <Sparkles className="h-3 w-3 mr-1" />
+                        )}
+                        Auto-Fill
+                      </Button>
+                    </div>
+                    {extractNotice && (
+                      <p
+                        className={`text-[11px] mt-1 ${
+                          extractNotice.ok
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }`}
+                      >
+                        {extractNotice.text}
+                      </p>
+                    )}
                   </div>
                   <div className="grid grid-cols-2 gap-3">
                     <div>

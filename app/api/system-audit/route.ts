@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isCustomAuthConfigured } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isCustomAuthConfigured,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import {
   isCloudSheetsConfigured,
   isNeonPostgresConfigured,
@@ -8,6 +13,8 @@ import {
   getStorageHealthInfo,
 } from '@/lib/sheets';
 import { getCandidateProfileAsync } from '@/lib/profile';
+import { getNeonPipelineJobs } from '@/lib/neon-db.js';
+import { computePipelineStats } from '@/lib/stats';
 import {
   getOpenRouterFreePoolSnapshot,
   probeOpenRouterFreePool,
@@ -18,20 +25,22 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
   if (!(await isAuthorizedRequest(authCookie, lockedCookie))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   const runLiveProbe = req.nextUrl.searchParams.get('live') === '1';
 
-  const [stats, profile, managedSources, liveProbe] = await Promise.all([
+  const [stats, profile, managedSources, liveProbe, neonJobs] = await Promise.all([
     getPublicStats(),
     getCandidateProfileAsync(),
     listCareerSources(),
     runLiveProbe ? probeOpenRouterFreePool() : Promise.resolve(null),
+    isNeonPostgresConfigured() ? getNeonPipelineJobs({ includeRetryPending: true }) : Promise.resolve(null),
   ]);
+  const unifiedStats = computePipelineStats(neonJobs || []);
 
   const storageHealth = getStorageHealthInfo(stats.cloud_error);
   const openRouterSnapshot = getOpenRouterFreePoolSnapshot();
@@ -246,7 +255,11 @@ export async function GET(req: NextRequest) {
         ? `OpenRouter Free (${openRouterSnapshot.topModels[0]})`
         : 'OpenRouter Free-Only Dynamic Pool'
       : 'Deterministic Rubric (Offline)',
-    stats,
+    stats: {
+      ...stats,
+      pending_retry_count: unifiedStats.pendingRetryCount,
+      missing_applied_date_count: unifiedStats.missingAppliedDateCount,
+    },
     readinessChecklist,
     envChecks,
     failoverChains,

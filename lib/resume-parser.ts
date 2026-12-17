@@ -1,5 +1,10 @@
 import zlib from 'zlib';
-import { CandidateProfile, DEFAULT_ATS_COMPANIES } from './profile';
+import {
+  CandidateProfile,
+  DEFAULT_ATS_COMPANIES,
+  FORK_PROFILE_TEMPLATES,
+  sanitizeProofMetrics,
+} from './profile';
 import { callOpenRouterFreeJson } from './openrouter-free.js';
 import { sanitizeHttpUrl } from './utils';
 
@@ -18,18 +23,72 @@ const MAX_TOTAL_INFLATED_BYTES = 16 * 1024 * 1024; // 16 MB cumulative cap acros
 const MAX_EXTRACTED_CHARS = 120_000;
 
 /**
+ * Normalizes extracted PDF / pasted resume text before readability checks, parsing, or auditing:
+ * - Decodes Unicode ligatures (ﬁ, ﬂ, ﬀ, ﬃ, ﬄ) and NBSPs
+ * - Collapses kerning-split letter-spaced glyph runs (e.g. "S H A I K   K A I S I F" -> "SHAIK KAISIF")
+ *   while preserving genuine word boundaries and newline structure.
+ */
+export function normalizeExtractedResumeText(raw: string): string {
+  const withLigaturesFixed = String(raw || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/[\uFB05\uFB06]/g, 'st');
+
+  const normalizedLines = withLigaturesFixed.split('\n').map((line) => {
+    const hasSpacedRun = /(?:^|\s)[A-Za-z0-9](?:\s[A-Za-z0-9]){2,}(?=\s|$)/.test(line);
+    if (!hasSpacedRun) {
+      return line.replace(/[ \t]{2,}/g, ' ').trim();
+    }
+    // Preserve 2+ consecutive spaces as explicit word delimiters before collapsing single-space glyph runs
+    const segmented = line
+      .replace(/[ \t]{2,}/g, '\uE001')
+      .split('\uE001')
+      .map((seg) => {
+        const trimmed = seg.trim();
+        if (!trimmed) return '';
+        // If this segment consists predominantly of isolated single glyphs, collapse spaces inside it
+        const tokens = trimmed.split(' ').filter(Boolean);
+        const singleGlyphs = tokens.filter((t) => /^[A-Za-z0-9]$/.test(t)).length;
+        if (tokens.length >= 3 && singleGlyphs / tokens.length >= 0.75) {
+          return tokens.join('');
+        }
+        return trimmed.replace(/(?:^|(?<=\s))([A-Za-z0-9](?:\s[A-Za-z0-9]){2,})(?=\s|$)/g, (m) =>
+          m.replace(/\s+/g, '')
+        );
+      })
+      .filter(Boolean);
+    return segmented.join(' ').replace(/[ \t]{2,}/g, ' ').trim();
+  });
+
+  return normalizedLines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .slice(0, MAX_EXTRACTED_CHARS)
+    .trim();
+}
+
+/**
  * Verifies extracted resume text contains genuine human-readable words rather than
  * binary noise, corrupted CID glyphs, or empty scanned-image streams.
  */
 export function isReadableResumeText(text: string): boolean {
-  const trimmed = (text || '').trim();
+  const trimmed = normalizeExtractedResumeText(text || '');
   if (trimmed.length < 40) return false;
   const controlOrReplacement = (trimmed.match(/[\u0000-\u0008\u000E-\u001F\uFFFD]/g) || []).length;
   if (controlOrReplacement / trimmed.length > 0.08) return false;
   const alphaChars = (trimmed.match(/[A-Za-z]/g) || []).length;
   if (alphaChars < 25 || alphaChars / trimmed.length < 0.25) return false;
   const words = trimmed.match(/\b[A-Za-z]{2,}\b/g) || [];
-  return words.length >= 6;
+  if (words.length < 6) return false;
+  const singleCharTokens = (trimmed.match(/(?:^|\s)[A-Za-z](?=\s|$)/g) || []).length;
+  const allTokens = trimmed.split(/\s+/).filter(Boolean).length;
+  if (allTokens >= 15 && singleCharTokens / allTokens > 0.5 && words.length < 10) return false;
+  return true;
 }
 
 export interface ParsedResumeParameters {
@@ -151,7 +210,7 @@ const CANONICAL_SKILLS: { label: string; pattern: RegExp }[] = [
   { label: 'Paid Ads (Meta / Google)', pattern: /\b(google\s+ads|meta\s+ads|facebook\s+ads|ppc|sem\b|performance\s+marketing|paid\s+acquisition)\b/i },
   { label: 'Content Marketing', pattern: /\b(content\s+marketing|content\s+strategy|copywriting|editorial|social\s+media\s+marketing)\b/i },
   { label: 'Email / Lifecycle Marketing', pattern: /\b(email\s+marketing|lifecycle\s+marketing|drip\s+campaigns|retention\s+marketing|klaviyo|mailchimp)\b/i },
-  { label: 'GA4', pattern: /\b(ga4|google analytics)\b/i },
+  { label: 'GA4', pattern: /\b(ga4|google analytics(?:\s*4)?(?!\s*3))\b/i },
   { label: 'Google Search Console', pattern: /\b(google search console|\bgsc\b)\b/i },
   { label: 'A/B Testing', pattern: /\b(a\/b testing|experimentation|split testing|hypothesis testing|funnel optimization)\b/i },
   { label: 'Mixpanel / Amplitude', pattern: /\b(mixpanel|amplitude|posthog|heap|clevertap|moengage|segment)\b/i },
@@ -588,25 +647,35 @@ export function extractTextFromPdfBuffer(buffer: Buffer): string {
     parseContentStream(rawLatin1);
   }
 
-  return extractedChunks
-    .join('\n')
-    .replace(/\u00A0/g, ' ')
-    .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .slice(0, MAX_EXTRACTED_CHARS)
-    .trim();
+  return normalizeExtractedResumeText(extractedChunks.join('\n'));
 }
 
 /**
  * Full-compatibility async PDF text extractor:
- * 1. Tries fast zero-dependency stream extractor first (<15ms).
- * 2. If the PDF uses modern PDF 1.5+ /ObjStm, FlateDecode predictors, or complex Type0/CID fonts
- *    (Canva, Figma, Overleaf LaTeX, Word, Chrome Print-to-PDF), falls back cleanly to serverless PDF.js (`unpdf`).
+ * 1. Prefers serverless PDF.js (`unpdf`) first because its per-font `/ToUnicode` CMap decoder avoids
+ *    multi-font glyph collisions (e.g. shifted digits like `2025 -> 1015` / `+91 -> +90`).
+ * 2. Falls back cleanly to zero-dependency Flate stream extraction for lightweight/synthetic PDFs,
+ *    normalizing ligatures and letter-spaced runs on all paths.
  */
 export async function extractTextFromPdfBufferAsync(buffer: Buffer): Promise<string> {
+  let pdfJsText = '';
+  try {
+    const { extractText } = await import('unpdf');
+    const result = await extractText(new Uint8Array(buffer), { mergePages: true });
+    const rawPdfJsText = Array.isArray(result?.text)
+      ? result.text.join('\n')
+      : String(result?.text || '');
+    pdfJsText = normalizeExtractedResumeText(rawPdfJsText);
+    if (isReadableResumeText(pdfJsText)) {
+      return pdfJsText;
+    }
+  } catch {
+    // Fall back cleanly to deterministic stream extractor below
+  }
+
   let fastText = '';
   try {
-    fastText = extractTextFromPdfBuffer(buffer);
+    fastText = normalizeExtractedResumeText(extractTextFromPdfBuffer(buffer));
   } catch (err) {
     if (err instanceof ResumeInputError) throw err;
   }
@@ -614,26 +683,7 @@ export async function extractTextFromPdfBufferAsync(buffer: Buffer): Promise<str
   if (isReadableResumeText(fastText)) {
     return fastText;
   }
-
-  try {
-    const { extractText } = await import('unpdf');
-    const result = await extractText(new Uint8Array(buffer), { mergePages: true });
-    const rawPdfJsText = Array.isArray(result?.text)
-      ? result.text.join('\n')
-      : String(result?.text || '');
-    const cleaned = rawPdfJsText
-      .replace(/\u00A0/g, ' ')
-      .replace(/[ \t]{2,}/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .slice(0, MAX_EXTRACTED_CHARS)
-      .trim();
-    if (isReadableResumeText(cleaned)) {
-      return cleaned;
-    }
-    return cleaned.length > fastText.length ? cleaned : fastText;
-  } catch {
-    return fastText;
-  }
+  return pdfJsText.length > fastText.length ? pdfJsText : fastText;
 }
 
 const isAllowedGoogleRedirectHost = (hostname: string): boolean => {
@@ -1017,14 +1067,14 @@ function extractQuantifiedMetricsFromResume(cleanText: string): string[] {
  */
 export function deterministicParseResumeText(
   rawText: string,
-  fallbackProfile: CandidateProfile
+  fallbackProfile: CandidateProfile = FORK_PROFILE_TEMPLATES.pm_growth
 ): {
   parsed: ParsedResumeParameters;
   sections: string[];
   confidence: number;
   warnings: string[];
 } {
-  const cleanText = rawText.replace(/\r\n/g, '\n').trim();
+  const cleanText = normalizeExtractedResumeText(rawText);
   const lines = cleanText
     .split('\n')
     .map((l) => l.trim())
@@ -1326,7 +1376,7 @@ export function deterministicParseResumeText(
       experience_level: experienceLevel,
       target_roles,
       skills,
-      key_metrics,
+      key_metrics: sanitizeProofMetrics(key_metrics),
       target_cities,
       open_to_relocation: !/not open to relocation|no relocation/i.test(cleanText),
       min_salary_lpa,
@@ -1376,6 +1426,7 @@ export async function parseResumeInput(options: {
       warnings.push(`Binary PDF stream note: ${(e as Error).message}`);
     }
   }
+  extractedText = normalizeExtractedResumeText(extractedText);
 
   const hasReadableText = isReadableResumeText(extractedText);
   if (!hasReadableText) {
@@ -1469,8 +1520,35 @@ Return ONLY valid JSON with these exact keys:
       : '';
     const llmPortfolio = sanitizeHttpUrl(llmData.portfolio, 300);
     const baselinePortfolio = sanitizeHttpUrl(baselineResult.parsed.portfolio, 300);
-    const llmSkills = sanitizeStringList(llmData.skills, 25, 80);
-    const llmMetrics = sanitizeStringList(llmData.key_metrics, 10, 240);
+    const normalizedResumeCompact = normalizeExtractedResumeText(extractedText)
+      .toLowerCase()
+      .replace(/,/g, '');
+
+    const isVerbatimGroundedMetric = (metric: string): boolean => {
+      const cleanM = metric.toLowerCase().replace(/,/g, '');
+      const nums = cleanM.match(/\d+(?:\.\d+)?/g) || [];
+      if (nums.length > 0 && !nums.every((n) => normalizedResumeCompact.includes(n))) {
+        return false;
+      }
+      const words = (cleanM.match(/[a-z]{4,}/g) || []).filter(
+        (w) => !/^(with|from|that|this|across|over|using|into|more|than)$/.test(w)
+      );
+      if (words.length === 0) return nums.length > 0;
+      const hits = words.filter((w) => normalizedResumeCompact.includes(w)).length;
+      return hits >= Math.min(2, words.length);
+    };
+
+    const isGroundedSkill = (skill: string): boolean => {
+      const lower = skill.toLowerCase();
+      if (normalizedResumeCompact.includes(lower)) return true;
+      const tokens = lower.split(/[^a-z0-9+#.]+/).filter((t) => t.length >= 2);
+      return tokens.some((t) => normalizedResumeCompact.includes(t));
+    };
+
+    const llmSkills = sanitizeStringList(llmData.skills, 25, 80).filter(isGroundedSkill);
+    const llmMetrics = sanitizeProofMetrics(
+      sanitizeStringList(llmData.key_metrics, 10, 240).filter(isVerbatimGroundedMetric)
+    );
     const llmCities = sanitizeStringList(llmData.target_cities, 10, 60);
     const llmLanguages = sanitizeStringList(llmData.languages, 8, 40);
 
@@ -1497,10 +1575,11 @@ Return ONLY valid JSON with these exact keys:
       llmSkills.length > 0
         ? mergeUniqueLists(llmSkills, baselineResult.parsed.skills, 24)
         : baselineResult.parsed.skills;
-    const mergedMetrics =
+    const mergedMetrics = sanitizeProofMetrics(
       llmMetrics.length > 0
         ? mergeUniqueLists(llmMetrics, baselineResult.parsed.key_metrics, 8)
-        : baselineResult.parsed.key_metrics;
+        : baselineResult.parsed.key_metrics
+    );
 
     // Remove baseline "no metrics/skills detected" warnings if the LLM pass successfully found them
     const finalWarnings = warnings.filter((w) => {

@@ -5,6 +5,8 @@ import {
   isAuthorizedRequest,
   isCustomAuthConfigured,
   isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
 } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import {
@@ -32,8 +34,8 @@ function verifyBearerWebhookSecret(authHeader: string | null): boolean {
 
 export async function GET() {
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
 
   if (!(await isAuthorizedRequest(authCookie, lockedCookie))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -76,8 +78,8 @@ export async function POST(request: NextRequest) {
     }
   } else {
     const cookieStore = cookies();
-    const authCookie = cookieStore.get('kaisifos_auth')?.value;
-    const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+    const authCookie = readAuthTokenFromCookies(cookieStore);
+    const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
     const sessionOk = await isAuthorizedRequest(authCookie, lockedCookie);
     if (!sessionOk) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

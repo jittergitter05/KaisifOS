@@ -1,6 +1,6 @@
-import { CandidateProfile, getCandidateProfileAsync } from './profile';
+import { CandidateProfile, getCandidateProfileAsync, sanitizeProofMetrics } from './profile';
 import { generateStructuredJSONWithLLM } from './llm';
-import { extractHighSignalJdContext } from './utils';
+import { extractHighSignalJdContext, stripTemplatePlaceholders, trimTrailingPeriod } from './utils';
 
 export interface RolePrepPack {
   company: string;
@@ -28,39 +28,71 @@ export function buildDeterministicRolePrepPack(
   },
   profile: CandidateProfile
 ): RolePrepPack {
-  const m1 = profile.key_metrics[0] || 'Delivered measurable growth across core KPIs';
-  const m2 = profile.key_metrics[1] || 'Scaled conversion and user acquisition velocity';
-  const m3 = profile.key_metrics[2] || 'Built automated data & workflow pipelines';
-  const skillsList = (profile.skills || []).slice(0, 5).join(', ');
+  const safeMetrics = sanitizeProofMetrics(profile.key_metrics);
+  const m1 = safeMetrics[0] ? trimTrailingPeriod(safeMetrics[0]) : '';
+  const m2 = safeMetrics[1] ? trimTrailingPeriod(safeMetrics[1]) : '';
+  const m3 = safeMetrics[2] ? trimTrailingPeriod(safeMetrics[2]) : '';
+  const skillsList = (profile.skills || []).slice(0, 5).join(', ') || 'product strategy and analytics';
+  const cleanPortfolio = trimTrailingPeriod(profile.portfolio || '');
+
+  const bullets: string[] = [];
+  if (m1) {
+    bullets.push(`Spearheaded high-velocity execution (${m1}), directly transferable to ${job.company}'s ${job.title} roadmap.`);
+  }
+  if (m2) {
+    bullets.push(`Scaled measurable funnel conversion and discovery (${m2}) by combining ${skillsList} with rapid experimentation.`);
+  }
+  if (m3) {
+    bullets.push(`${m3}, reducing manual operational overhead and accelerating 0-to-1 launch cadence.`);
+  }
+  if (bullets.length < 3) {
+    bullets.push(
+      `Applied ${skillsList} to structure user discovery, product specs, and experimentation loops tailored to ${job.company}'s ${job.title} scope.`
+    );
+  }
+  if (bullets.length < 4) {
+    bullets.push(
+      `Synthesized qualitative user signals and quantitative telemetry into repeatable cross-functional playbooks.`
+    );
+  }
 
   return {
     company: job.company,
     title: job.title,
     engine_used: 'Deterministic STAR Copilot v3.0',
-    defendable_proof_anchors: (profile.key_metrics || []).slice(0, 3),
-    tailored_bullets: [
-      `Spearheaded high-velocity execution (${m1}), directly transferable to ${job.company}'s ${job.title} roadmap.`,
-      `Scaled measurable funnel conversion and discovery (${m2}) by combining ${skillsList} with rapid experimentation.`,
-      `${m3}, reducing manual operational overhead and accelerating 0-to-1 launch cadence.`,
-      `Synthesized qualitative user signals and quantitative telemetry into repeatable cross-functional playbooks.`,
-    ],
+    defendable_proof_anchors: safeMetrics.slice(0, 3),
+    tailored_bullets: bullets.slice(0, 4),
     screening_questions: [
       {
         question: `Why ${job.company} and why the ${job.title} role right now?`,
-        answer_framework: `Anchor on ${job.company}'s product velocity and connect immediately to your verified proof: "${m1}" and "${m2}". Explain how you already operate with ${skillsList}.`,
+        answer_framework: m1
+          ? `Anchor on ${job.company}'s product velocity and connect immediately to your verified proof: "${m1}"${m2 ? ` and "${m2}"` : ''}. Explain how you operate with ${skillsList}.`
+          : `Anchor on ${job.company}'s product roadmap and explain how your hands-on experience in ${skillsList} maps directly to the ${job.title} priorities.`,
       },
       {
         question: `How do you address the identified role gap (${job.gap || 'domain tenure'})?`,
-        answer_framework: `Reframe tenure into output density: walk through the architecture behind "${m2}" and offer a concrete 30-day execution plan for ${job.company}.`,
+        answer_framework: m2 || m1
+          ? `Reframe tenure into output density: walk through the workflow behind "${m2 || m1}" and offer a concrete 30-day execution plan for ${job.company}.`
+          : `Reframe tenure into shipping velocity using your core stack (${skillsList}) and present a concise 30-day onboarding plan for ${job.company}.`,
       },
       {
         question: `Walk through a high-impact experiment or system you shipped end-to-end.`,
-        answer_framework: `Use the STAR method: Situation (baseline bottleneck), Task (objective), Action (leveraging ${skillsList}), Result (${m1}).`,
+        answer_framework: `Use the STAR method: Situation (baseline bottleneck), Task (objective), Action (leveraging ${skillsList}), Result (${m1 || 'measurable outcome observed directly in your work'}).`,
       },
     ],
     follow_up_sequence: {
-      day_3_nudge: `Hi ${job.company} team — following up on my application for ${job.title}. Having delivered ${m1} and ${m2} in my recent work, I'd love to share a concise 3-point execution brief for my first 30 days at ${job.company}.`,
-      day_7_value_add: `Hi ${job.company} team — circling back one last time on the ${job.title} role. I put together a quick teardown of ${job.company}'s current workflow based on the systems that helped me achieve ${m2}. Happy to share (${profile.portfolio}).`,
+      day_3_nudge: stripTemplatePlaceholders(
+        `Hi ${job.company} team — following up on my application for ${job.title}. ${
+          m1 ? `Having delivered ${m1}${m2 ? ` and ${m2}` : ''} in my recent work, I'd` : `With hands-on experience in ${skillsList}, I'd`
+        } love to share a concise 3-point execution brief for my first 30 days at ${job.company}.`,
+        profile.name
+      ),
+      day_7_value_add: stripTemplatePlaceholders(
+        `Hi ${job.company} team — circling back one last time on the ${job.title} role. I put together a quick teardown of ${job.company}'s workflow based on ${
+          m2 || m1 ? `the systems that helped me achieve ${m2 || m1}` : `workflows across ${skillsList}`
+        }${cleanPortfolio ? `. Happy to share (${cleanPortfolio})` : '. Happy to share if helpful'}.`,
+        profile.name
+      ),
     },
   };
 }
@@ -88,9 +120,10 @@ CRITICAL GROUNDING RULE:
 CANDIDATE:
 - Name: ${profile.name}
 - Experience: ${profile.experience_level}
-- Verified Proof Metrics: ${profile.key_metrics.join(' | ')}
+- Verified Proof Metrics: ${sanitizeProofMetrics(profile.key_metrics).join(' | ') || 'None — ground strictly in verified skills below'}
 - Skills: ${profile.skills.join(', ')}
 - Portfolio: ${profile.portfolio}
+- PLACEHOLDER BAN: NEVER write [Hiring Manager Name], [Your Name], "Nothing", TBD, or N/A.
 
 TARGET ROLE:
 - Title: ${job.title}

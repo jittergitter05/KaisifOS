@@ -1,4 +1,5 @@
-import { parseIsoDateTimestamp } from './utils';
+import { parseIsoDateTimestamp, stripTemplatePlaceholders, trimTrailingPeriod } from './utils';
+import { sanitizeProofMetrics } from './profile-presets';
 
 export interface PeopleSearchLink {
   role: 'hiring_manager' | 'recruiter' | 'team_peers';
@@ -14,7 +15,7 @@ export interface CadenceAssessment {
   followUpCount: number;
   isStaleNew: boolean;
   isFollowUpDue: boolean;
-  cadenceStage: 'NONE' | 'DUE_BUMP_1' | 'DUE_BUMP_2' | 'COOLING_GHOSTED';
+  cadenceStage: 'NONE' | 'DATE_UNKNOWN' | 'DUE_BUMP_1' | 'DUE_BUMP_2' | 'COOLING_GHOSTED';
   nextActionLabel: string;
   urgency: 'low' | 'medium' | 'high';
 }
@@ -180,7 +181,8 @@ export function computeJobFreshnessAndCadence(
   const isStaleNew =
     (status === 'NEW' || status === 'SHORTLISTED') && ageDays >= staleNewDays;
 
-  const appliedRefTs = parseTimestampSafe(job.appliedAt || job.date);
+  // Never age APPLIED rows from discovery date (`job.date`) when appliedAt/lastFollowUpAt are missing
+  const appliedRefTs = parseTimestampSafe(job.appliedAt || job.lastFollowUpAt);
   const daysSinceApplied =
     (status === 'APPLIED' || status === 'OUTREACH_DRAFTED') && Number.isFinite(appliedRefTs)
       ? Math.max(0, Math.floor((nowMs - appliedRefTs) / DAY_MS))
@@ -192,7 +194,21 @@ export function computeJobFreshnessAndCadence(
     : null;
 
   if (status === 'APPLIED' || status === 'OUTREACH_DRAFTED') {
-    const dApplied = daysSinceApplied ?? 0;
+    if (daysSinceApplied === null) {
+      return {
+        ageDays,
+        daysSinceApplied: null,
+        daysSinceLastFollowUp,
+        followUpCount,
+        isStaleNew: false,
+        isFollowUpDue: false,
+        cadenceStage: 'DATE_UNKNOWN',
+        nextActionLabel: 'Applied date unknown — set applied date to track follow-ups',
+        urgency: 'low',
+      };
+    }
+
+    const dApplied = daysSinceApplied;
 
     if (dApplied >= coolingDays && followUpCount >= 2) {
       return {
@@ -273,29 +289,58 @@ export function computeJobFreshnessAndCadence(
  */
 export function generateFollowUpDraft(
   job: { title: string; company: string; resumeAngle?: string },
-  profile: { name?: string; portfolio?: string; key_metrics?: string[] },
+  profile: { name?: string; portfolio?: string; key_metrics?: string[]; skills?: string[] },
   bumpNumber: 1 | 2 = 1
 ): FollowUpDraftSet {
   const name = profile.name || 'Candidate';
-  const metric1 = profile.key_metrics?.[0] || 'quantified growth & product impact';
-  const metric2 = profile.key_metrics?.[1] || 'end-to-end execution across core product KPIs';
-  const portfolio = profile.portfolio ? ` Portfolio: ${profile.portfolio}` : '';
+  const metrics = sanitizeProofMetrics(profile.key_metrics);
+  const metric1 = metrics[0] ? trimTrailingPeriod(metrics[0]) : '';
+  const metric2 = metrics[1] ? trimTrailingPeriod(metrics[1]) : '';
+  const skillsStr = (profile.skills || []).slice(0, 3).join(', ');
+  const portfolio = profile.portfolio ? ` Portfolio: ${trimTrailingPeriod(profile.portfolio)}.` : '';
   const company = job.company || 'your team';
   const title = job.title || 'the role';
 
   if (bumpNumber === 1) {
+    const proofSentence = metric1
+      ? `I'd love to bring the same momentum behind ${metric1} to your roadmap.`
+      : skillsStr
+      ? `My core experience spans ${skillsStr} aligned cleanly with your roadmap.`
+      : `I'd love to share a concise 30-day execution plan for this role.`;
+    const emailProof = metric1
+      ? `Most recently, I delivered ${metric1}. Given ${company}'s focus right now, I'd love to walk through how I can contribute immediately in the first 30 days.`
+      : `Given ${company}'s focus right now, I'd love to walk through how my work${skillsStr ? ` in ${skillsStr}` : ''} maps to your first-30-day goals.`;
     return {
       bumpNumber: 1,
       subject: `Following up: ${title} @ ${company}`,
-      dm: `Hi ${company} team — circling back on my application for ${title} earlier this week. I'd love to bring the same momentum behind ${metric1} to your roadmap.${portfolio} Open to a quick 10-min chat?`,
-      emailBody: `Hi ${company} Hiring Team,\n\nI applied for the ${title} opening a few days ago and wanted to share a quick follow-up.\n\nMost recently, I delivered ${metric1}. Given ${company}'s focus right now, I'd love to walk through how I can contribute immediately in the first 30 days.${portfolio ? `\n\n${portfolio.trim()}` : ''}\n\nBest regards,\n${name}`,
+      dm: stripTemplatePlaceholders(
+        `Hi ${company} team — circling back on my application for ${title} earlier this week. ${proofSentence}${portfolio} Open to a quick 10-min chat?`,
+        name
+      ),
+      emailBody: stripTemplatePlaceholders(
+        `Hi ${company} Hiring Team,\n\nI applied for the ${title} opening a few days ago and wanted to share a quick follow-up.\n\n${emailProof}${portfolio ? `\n\n${portfolio.trim()}` : ''}\n\nBest regards,\n${name}`,
+        name
+      ),
     };
   }
+
+  const anglePhrase = metric2
+    ? `inspired by ${metric2} (${job.resumeAngle || 'funnel + activation telemetry'})`
+    : `focused on ${job.resumeAngle || skillsStr || 'product discovery and execution telemetry'}`;
+  const emailPara = metric2
+    ? `Drawing from ${metric2}, I put together a brief 30-day execution angle around ${job.resumeAngle || 'measurable activation and product discovery improvements'} tailored to ${company}.`
+    : `I put together a brief 30-day execution angle around ${job.resumeAngle || 'measurable activation and product discovery improvements'} tailored to ${company}.`;
 
   return {
     bumpNumber: 2,
     subject: `Quick 30-day angle for ${title} @ ${company}`,
-    dm: `Hi ${company} team — final quick follow-up on ${title}. I mapped out two concrete growth/product experiments inspired by ${metric2} (${job.resumeAngle || 'funnel + activation telemetry'}). Happy to send the 1-pager if you're still reviewing candidates!`,
-    emailBody: `Hi ${company} Hiring Team,\n\nSending one final note on the ${title} role — I know inboxes get busy.\n\nDrawing from ${metric2}, I put together a brief 30-day execution angle around ${job.resumeAngle || 'measurable activation and product discovery improvements'} tailored to ${company}. Happy to share it or hop on a brief intro call if the role is still open.${portfolio ? `\n\n${portfolio.trim()}` : ''}\n\nBest,\n${name}`,
+    dm: stripTemplatePlaceholders(
+      `Hi ${company} team — final quick follow-up on ${title}. I mapped out two concrete ideas ${anglePhrase}. Happy to send the 1-pager if you're still reviewing candidates!`,
+      name
+    ),
+    emailBody: stripTemplatePlaceholders(
+      `Hi ${company} Hiring Team,\n\nSending one final note on the ${title} role — I know inboxes get busy.\n\n${emailPara} Happy to share it or hop on a brief intro call if the role is still open.${portfolio ? `\n\n${portfolio.trim()}` : ''}\n\nBest,\n${name}`,
+      name
+    ),
   };
 }

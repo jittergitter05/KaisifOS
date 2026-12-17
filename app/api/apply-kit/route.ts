@@ -1,10 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
 import { getCandidateProfileAsync } from '@/lib/profile';
-import { generateGroundedTailorPack } from '@/lib/tailor-engine';
-import { generateRolePrepPack } from '@/lib/prep-engine';
+import { generateUnifiedApplyKitPack } from '@/lib/tailor-engine';
+import { isNeonPostgresConfigured, updateNeonJobFields } from '@/lib/neon-db.js';
 import { sanitizePlainField } from '@/lib/sheets';
 import { redactSecrets } from '@/lib/utils';
 
@@ -31,8 +36,8 @@ export async function POST(request: NextRequest) {
 
   const cookieStore = cookies();
   const isAuthed = await isAuthorizedRequest(
-    cookieStore.get('kaisifos_auth')?.value,
-    cookieStore.get('kaisifos_locked')?.value
+    readAuthTokenFromCookies(cookieStore),
+    cookieStore.get(LOCKED_COOKIE_NAME)?.value
   );
   if (!isAuthed) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -60,33 +65,36 @@ export async function POST(request: NextRequest) {
       description: sanitizePlainField(body?.description, 6000),
     };
 
-    const [tailor, prep] = await Promise.all([
-      generateGroundedTailorPack(sharedJob, profile),
-      generateRolePrepPack(sharedJob, profile),
-    ]);
-
-    return NextResponse.json({
+    const kit = await generateUnifiedApplyKitPack(sharedJob, profile);
+    const payload = {
       success: true,
-      tailored_summary: tailor.tailored_summary,
-      tailored_bullets: (tailor.tailored_bullets || []).map((b) => ({
-        bullet: b.bullet,
-        grounded_metric: b.grounded_proof,
-        jd_keyword: b.jd_alignment,
-      })),
-      ats_keywords_matched: tailor.ats_keywords_matched || [],
-      ats_keywords_to_prep: tailor.ats_keywords_to_prep || [],
-      cover_note_subject: tailor.cover_note_subject,
-      cover_note_body: tailor.cover_note_body,
-      screening_questions: (prep.screening_questions || []).map((q) => ({
+      tailored_summary: kit.tailored_summary,
+      tailored_bullets: kit.tailored_bullets,
+      ats_keywords_matched: kit.ats_keywords_matched,
+      ats_keywords_to_prep: kit.ats_keywords_to_prep,
+      cover_note_subject: kit.cover_note_subject,
+      cover_note_body: kit.cover_note_body,
+      screening_questions: kit.screening_questions.map((q) => ({
         question: q.question,
         star_outline: q.answer_framework,
       })),
-      cold_email_subject: tailor.cover_note_subject,
-      cold_email_body: tailor.cover_note_body,
-      followup_day5: prep.follow_up_sequence?.day_3_nudge || tailor.followup_bump_1,
-      followup_day10: prep.follow_up_sequence?.day_7_value_add || tailor.followup_bump_2,
-      engine_used: tailor.engine_used || prep.engine_used,
-    });
+      cold_email_subject: kit.cover_note_subject,
+      cold_email_body: kit.cover_note_body,
+      followup_day5: kit.followup_day5,
+      followup_day10: kit.followup_day10,
+      engine_used: kit.engine_used,
+    };
+
+    const jobId = sanitizePlainField(body?.id, 120);
+    const canonicalKey = sanitizePlainField(body?.canonicalKey, 200);
+    if ((jobId || canonicalKey) && isNeonPostgresConfigured()) {
+      await updateNeonJobFields(
+        { id: jobId || undefined, canonicalKey: canonicalKey || undefined },
+        { applyKit: payload }
+      ).catch(() => false);
+    }
+
+    return NextResponse.json(payload);
   } catch (err) {
     console.error('[api/apply-kit POST]', redactSecrets((err as Error).message));
     return NextResponse.json(

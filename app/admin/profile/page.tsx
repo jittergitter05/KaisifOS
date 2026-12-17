@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   Save,
@@ -15,12 +15,17 @@ import {
   Loader2,
   Sparkles,
   ExternalLink,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
+  type CandidateGeoScope,
   CandidateProfile,
   FORK_PROFILE_TEMPLATES,
+  GEO_SCOPE_OPTIONS,
   PROFILE_PRESET_METADATA,
+  resolveCandidateGeoScope,
+  sanitizeProofMetrics,
 } from '@/lib/profile-presets';
 import { safeExternalUrl } from '@/lib/utils';
 import OperationProgress from '@/components/OperationProgress';
@@ -57,6 +62,78 @@ interface ProbePreview {
   error?: string;
 }
 
+interface ResumePreviewState {
+  parsed: Partial<CandidateProfile>;
+  engineName: string;
+  warnings: string[];
+  extractedMetrics: string[];
+  extractedSkills: string[];
+  extractedRoles: string[];
+  extractedCities: string[];
+  applyMetrics: boolean;
+  applySkills: boolean;
+  applyRoles: boolean;
+  applyContact: boolean;
+  wouldDropMetrics: boolean;
+  wouldDropSkills: boolean;
+}
+
+function normalizeCareerSource(raw: Record<string, unknown>): CareerSourceItem {
+  return {
+    id: String(raw.id || ''),
+    companyName: String(raw.company_name ?? raw.companyName ?? 'Company'),
+    careersUrl: String(raw.career_url ?? raw.careersUrl ?? ''),
+    adapterType: String(raw.adapter_type ?? raw.adapterType ?? 'auto'),
+    adapterConfig:
+      (raw.adapter_config as Record<string, unknown> | undefined) ??
+      (raw.adapterConfig as Record<string, unknown> | undefined) ??
+      {},
+    regionTag: String(raw.category_tag ?? raw.regionTag ?? 'Direct Careers'),
+    enabled: raw.enabled !== false,
+    lastCheckedAt:
+      typeof raw.last_checked_at === 'string'
+        ? raw.last_checked_at
+        : typeof raw.lastCheckedAt === 'string'
+        ? raw.lastCheckedAt
+        : null,
+    lastStatus: String(raw.last_status ?? raw.lastStatus ?? 'pending'),
+    lastJobCount: Number(raw.last_job_count ?? raw.lastJobCount ?? 0),
+    lastError: String(raw.last_error ?? raw.lastError ?? ''),
+  };
+}
+
+function normalizeProbePreview(raw: Record<string, unknown>): ProbePreview {
+  const sampleRaw = Array.isArray(raw.sample_roles)
+    ? raw.sample_roles
+    : Array.isArray(raw.sampleTitles)
+    ? raw.sampleTitles
+    : [];
+  const sampleTitles = sampleRaw
+    .map((item) =>
+      typeof item === 'string'
+        ? item
+        : item && typeof item === 'object'
+        ? String((item as Record<string, unknown>).title || '')
+        : ''
+    )
+    .filter(Boolean)
+    .slice(0, 6);
+
+  return {
+    ok: Boolean(raw.ok),
+    companyName: String(raw.company_name ?? raw.companyName ?? ''),
+    careersUrl: String(raw.career_url ?? raw.careersUrl ?? ''),
+    adapterType: String(raw.adapter_type ?? raw.adapterType ?? 'auto'),
+    adapterConfig:
+      (raw.adapter_config as Record<string, unknown> | undefined) ??
+      (raw.adapterConfig as Record<string, unknown> | undefined) ??
+      {},
+    jobCount: Number(raw.jobs_found ?? raw.jobCount ?? 0),
+    sampleTitles,
+    error: typeof raw.error === 'string' ? raw.error : undefined,
+  };
+}
+
 type ProfileTab = 'resume' | 'targeting' | 'sources';
 
 export default function ProfileWorkspacePage() {
@@ -90,11 +167,14 @@ export default function ProfileWorkspacePage() {
   const [probing, setProbing] = useState(false);
   const [probePreview, setProbePreview] = useState<ProbePreview | null>(null);
   const [testingSourceId, setTestingSourceId] = useState<string | null>(null);
+  const [testingAllSources, setTestingAllSources] = useState(false);
   const [importingPackId, setImportingPackId] = useState<string | null>(null);
+  const [resumePreview, setResumePreview] = useState<ResumePreviewState | null>(null);
+  const previewDialogRef = useRef<HTMLDialogElement | null>(null);
 
   const hydrateFields = (p: CandidateProfile, markDirty = false) => {
     setProfile(p);
-    setMetricsText((p.key_metrics || []).join('\n'));
+    setMetricsText(sanitizeProofMetrics(p.key_metrics || []).join('\n'));
     setSkillsText((p.skills || []).join(', '));
     setRolesText((p.target_roles || []).join('\n'));
     setCitiesText((p.target_cities || []).join(', '));
@@ -107,8 +187,19 @@ export default function ProfileWorkspacePage() {
       const res = await fetch('/api/sources');
       if (res.ok) {
         const data = await res.json();
-        setSources(Array.isArray(data.sources) ? data.sources : []);
-        setPacks(Array.isArray(data.packs) ? data.packs : []);
+        const rawSources = Array.isArray(data.sources) ? data.sources : [];
+        const rawPacks = Array.isArray(data.packs) ? data.packs : [];
+        setSources(
+          rawSources.map((item: Record<string, unknown>) => normalizeCareerSource(item))
+        );
+        setPacks(
+          rawPacks.map((p: Record<string, unknown>) => ({
+            id: String(p.id || ''),
+            label: String(p.label ?? p.name ?? p.id ?? 'Pack'),
+            description: String(p.description || ''),
+            count: Number(p.count || 0),
+          }))
+        );
       }
     } finally {
       setSourcesLoading(false);
@@ -146,10 +237,12 @@ export default function ProfileWorkspacePage() {
     try {
       const payload: CandidateProfile = overrideProfile || {
         ...base,
-        key_metrics: metricsText
-          .split('\n')
-          .map((s) => s.trim())
-          .filter(Boolean),
+        key_metrics: sanitizeProofMetrics(
+          metricsText
+            .split('\n')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        ),
         skills: skillsText
           .split(/[,\n]/)
           .map((s) => s.trim())
@@ -185,37 +278,89 @@ export default function ProfileWorkspacePage() {
     }
   };
 
-  const applyParsedResume = async (
+  const stageParsedResume = async (
     parsed: Partial<CandidateProfile>,
     diagnostics?: { engine_used?: string; warnings?: string[] },
     engineFallback?: string
   ) => {
     if (!profile) return;
-    const extractedSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
-    const extractedMetrics = Array.isArray(parsed.key_metrics) ? parsed.key_metrics : [];
-    const extractedRoles =
-      Array.isArray(parsed.target_roles) && parsed.target_roles.length > 0
-        ? parsed.target_roles
-        : profile.target_roles;
-    const extractedCities =
-      Array.isArray(parsed.target_cities) && parsed.target_cities.length > 0
-        ? parsed.target_cities
-        : profile.target_cities;
+    const extractedSkills = Array.isArray(parsed.skills)
+      ? parsed.skills.map((s) => String(s).trim()).filter(Boolean)
+      : [];
+    const extractedMetrics = sanitizeProofMetrics(parsed.key_metrics || []);
+    const extractedRoles = Array.isArray(parsed.target_roles)
+      ? parsed.target_roles.map((r) => String(r).trim()).filter(Boolean)
+      : [];
+    const extractedCities = Array.isArray(parsed.target_cities)
+      ? parsed.target_cities.map((c) => String(c).trim()).filter(Boolean)
+      : [];
+
+    const existingMetrics = sanitizeProofMetrics(profile.key_metrics || []);
+    const existingSkills = profile.skills || [];
+    const wouldDropMetrics = extractedMetrics.length === 0 && existingMetrics.length > 0;
+    const wouldDropSkills = extractedSkills.length === 0 && existingSkills.length > 0;
+
+    const preview: ResumePreviewState = {
+      parsed,
+      engineName: diagnostics?.engine_used || engineFallback || 'parser',
+      warnings: Array.isArray(diagnostics?.warnings) ? diagnostics.warnings : [],
+      extractedMetrics,
+      extractedSkills,
+      extractedRoles,
+      extractedCities,
+      applyMetrics: !wouldDropMetrics,
+      applySkills: !wouldDropSkills,
+      applyRoles: extractedRoles.length > 0,
+      applyContact: true,
+      wouldDropMetrics,
+      wouldDropSkills,
+    };
+
+    if (wouldDropMetrics || wouldDropSkills) {
+      setResumePreview(preview);
+      setTimeout(() => {
+        if (previewDialogRef.current && !previewDialogRef.current.open) {
+          previewDialogRef.current.showModal();
+        }
+      }, 0);
+      return;
+    }
+
+    await applyParsedResume(preview);
+  };
+
+  const applyParsedResume = async (overridePreview?: ResumePreviewState) => {
+    const activePreview = overridePreview || resumePreview;
+    if (!profile || !activePreview) return;
+    const { parsed, extractedMetrics, extractedSkills, extractedRoles, extractedCities } =
+      activePreview;
 
     const nextProfile: CandidateProfile = {
       ...profile,
-      name: parsed.name || profile.name,
-      email: typeof parsed.email === 'string' ? parsed.email : profile.email,
-      portfolio: typeof parsed.portfolio === 'string' ? parsed.portfolio : '',
+      name: activePreview.applyContact && parsed.name ? parsed.name : profile.name,
+      email:
+        activePreview.applyContact && typeof parsed.email === 'string' && parsed.email.trim()
+          ? parsed.email
+          : profile.email,
+      portfolio:
+        activePreview.applyContact && typeof parsed.portfolio === 'string'
+          ? parsed.portfolio
+          : profile.portfolio,
       experience_years:
         typeof parsed.experience_years === 'number'
           ? parsed.experience_years
           : profile.experience_years,
       experience_level: parsed.experience_level || profile.experience_level,
-      target_roles: extractedRoles,
-      target_cities: extractedCities,
-      skills: extractedSkills,
-      key_metrics: extractedMetrics,
+      target_roles:
+        activePreview.applyRoles && extractedRoles.length > 0
+          ? extractedRoles
+          : profile.target_roles,
+      target_cities:
+        extractedCities.length > 0 ? extractedCities : profile.target_cities,
+      skills: activePreview.applySkills ? extractedSkills : profile.skills,
+      key_metrics: activePreview.applyMetrics
+        ? extractedMetrics
+        : sanitizeProofMetrics(profile.key_metrics || []),
       languages:
         Array.isArray(parsed.languages) && parsed.languages.length > 0
           ? parsed.languages
@@ -224,17 +369,16 @@ export default function ProfileWorkspacePage() {
       min_salary_usd_annual: parsed.min_salary_usd_annual || profile.min_salary_usd_annual,
     };
 
-    // Immediately reflect extracted skills & proof metrics in the editor
+    if (previewDialogRef.current?.open) {
+      previewDialogRef.current.close();
+    }
+    setResumePreview(null);
     hydrateFields(nextProfile, true);
 
-    const engineName = diagnostics?.engine_used || engineFallback || 'parser';
     const warnNote =
-      Array.isArray(diagnostics?.warnings) && diagnostics.warnings.length > 0
-        ? ` Note: ${diagnostics.warnings[0]}`
-        : '';
-    const summaryText = `Extracted & saved from resume (${engineName}): ${extractedMetrics.length} proof metric${extractedMetrics.length === 1 ? '' : 's'}, ${extractedSkills.length} core skill${extractedSkills.length === 1 ? '' : 's'}, and ${extractedRoles.length} target role${extractedRoles.length === 1 ? '' : 's'}.${warnNote}`;
+      activePreview.warnings.length > 0 ? ` Note: ${activePreview.warnings[0]}` : '';
+    const summaryText = `Extracted & saved from resume (${activePreview.engineName}): ${nextProfile.key_metrics.length} proof metric${nextProfile.key_metrics.length === 1 ? '' : 's'}, ${nextProfile.skills.length} core skill${nextProfile.skills.length === 1 ? '' : 's'}, and ${nextProfile.target_roles.length} target role${nextProfile.target_roles.length === 1 ? '' : 's'}.${warnNote}`;
 
-    // Persist immediately so Jobs, Resume Studio, and Apply Kits stay in sync without stale defaults
     await saveProfile(nextProfile, summaryText);
   };
 
@@ -261,7 +405,7 @@ export default function ProfileWorkspacePage() {
             : `Could not parse resume PDF (HTTP ${res.status}).`;
         throw new Error(data?.error || fallbackMsg);
       }
-      await applyParsedResume(data.parsed, data.diagnostics, data.engine);
+      await stageParsedResume(data.parsed, data.diagnostics, data.engine);
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
     } finally {
@@ -297,7 +441,7 @@ export default function ProfileWorkspacePage() {
             : `Could not parse resume (HTTP ${res.status}).`;
         throw new Error(data?.error || fallbackMsg);
       }
-      await applyParsedResume(data.parsed, data.diagnostics, data.engine);
+      await stageParsedResume(data.parsed, data.diagnostics, data.engine);
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
     } finally {
@@ -316,8 +460,8 @@ export default function ProfileWorkspacePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          careersUrl: newUrl.trim(),
-          companyName: newCompany.trim() || undefined,
+          career_url: newUrl.trim(),
+          company_name: newCompany.trim() || undefined,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -325,9 +469,10 @@ export default function ProfileWorkspacePage() {
         setNotice({ ok: false, text: data?.error || 'Could not inspect that URL.' });
         return;
       }
-      setProbePreview(data);
-      if (!newCompany.trim() && data.companyName) {
-        setNewCompany(data.companyName);
+      const normalized = normalizeProbePreview(data as Record<string, unknown>);
+      setProbePreview(normalized);
+      if (!newCompany.trim() && normalized.companyName) {
+        setNewCompany(normalized.companyName);
       }
     } catch {
       setNotice({ ok: false, text: 'Network error while testing career page URL.' });
@@ -345,11 +490,11 @@ export default function ProfileWorkspacePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          careersUrl: probePreview?.careersUrl || newUrl.trim(),
-          companyName: newCompany.trim() || probePreview?.companyName || undefined,
-          adapterType: probePreview?.adapterType,
-          adapterConfig: probePreview?.adapterConfig,
-          regionTag: newRegion,
+          career_url: probePreview?.careersUrl || newUrl.trim(),
+          company_name: newCompany.trim() || probePreview?.companyName || undefined,
+          adapter_type: probePreview?.adapterType,
+          adapter_config: probePreview?.adapterConfig,
+          category_tag: newRegion,
           enabled: true,
         }),
       });
@@ -357,10 +502,11 @@ export default function ProfileWorkspacePage() {
       if (!res.ok) {
         throw new Error(data?.error || 'Could not save career source.');
       }
+      const savedName = data?.source?.company_name || data?.source?.companyName || 'company';
       setNewUrl('');
       setNewCompany('');
       setProbePreview(null);
-      setNotice({ ok: true, text: `Saved ${data?.source?.companyName || 'company'} career page.` });
+      setNotice({ ok: true, text: `Saved ${savedName} career page.` });
       await loadSources();
     } catch (err) {
       setNotice({ ok: false, text: (err as Error).message });
@@ -375,11 +521,15 @@ export default function ProfileWorkspacePage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         id: src.id,
-        companyName: src.companyName,
-        careersUrl: src.careersUrl,
-        adapterType: src.adapterType,
-        adapterConfig: src.adapterConfig,
-        regionTag: src.regionTag,
+        company_name: src.companyName,
+        career_url: src.careersUrl,
+        adapter_type: src.adapterType,
+        adapter_config: src.adapterConfig,
+        category_tag: src.regionTag,
+        last_checked_at: src.lastCheckedAt,
+        last_status: src.lastStatus,
+        last_job_count: src.lastJobCount,
+        last_error: src.lastError,
         enabled: !src.enabled,
       }),
     });
@@ -394,16 +544,19 @@ export default function ProfileWorkspacePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          sourceId: src.id,
           id: src.id,
-          careersUrl: src.careersUrl,
-          companyName: src.companyName,
+          career_url: src.careersUrl,
+          company_name: src.companyName,
         }),
       });
       const data = await res.json().catch(() => null);
+      const count = Number(data?.jobs_found ?? data?.jobCount ?? 0);
+      const adapter = String(data?.adapter_type ?? data?.adapterType ?? 'auto');
       if (data?.ok) {
         setNotice({
           ok: true,
-          text: `${src.companyName}: found ${data.jobCount} live openings via ${data.adapterType}.`,
+          text: `${src.companyName}: found ${count} live openings via ${adapter}.`,
         });
       } else {
         setNotice({
@@ -414,6 +567,55 @@ export default function ProfileWorkspacePage() {
       await loadSources();
     } finally {
       setTestingSourceId(null);
+    }
+  };
+
+  const testAllSources = async () => {
+    const enabled = sources.filter((s) => s.enabled);
+    if (enabled.length === 0) return;
+    setTestingAllSources(true);
+    setNotice(null);
+    let okCount = 0;
+    let errorCount = 0;
+    let totalJobs = 0;
+    try {
+      for (let i = 0; i < enabled.length; i += 3) {
+        const batch = enabled.slice(i, i + 3);
+        const results = await Promise.all(
+          batch.map(async (src) => {
+            try {
+              const res = await fetch('/api/sources/probe', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  sourceId: src.id,
+                  id: src.id,
+                  career_url: src.careersUrl,
+                  company_name: src.companyName,
+                }),
+              });
+              return await res.json().catch(() => null);
+            } catch {
+              return null;
+            }
+          })
+        );
+        for (const r of results) {
+          if (r?.ok) {
+            okCount++;
+            totalJobs += Number(r.jobs_found ?? r.jobCount ?? 0);
+          } else {
+            errorCount++;
+          }
+        }
+      }
+      setNotice({
+        ok: errorCount === 0,
+        text: `Tested ${enabled.length} enabled sources: ${okCount} healthy (${totalJobs} roles detected), ${errorCount} failing.`,
+      });
+      await loadSources();
+    } finally {
+      setTestingAllSources(false);
     }
   };
 
@@ -433,9 +635,10 @@ export default function ProfileWorkspacePage() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok) {
+        const added = Number(data?.addedCount ?? data?.imported ?? 0);
         setNotice({
           ok: true,
-          text: `Added ${data.imported ?? 0} companies from starter pack.`,
+          text: `Added ${added} new ${added === 1 ? 'company' : 'companies'} from starter pack.`,
         });
         await loadSources();
       }
@@ -853,25 +1056,103 @@ export default function ProfileWorkspacePage() {
                   </div>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer pt-1">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(profile.open_to_relocation)}
-                    onChange={(e) => {
-                      setProfile({
-                        ...profile,
-                        open_to_relocation: e.target.checked,
-                        relocation_preference: {
-                          ...profile.relocation_preference,
-                          willing: e.target.checked,
-                        },
-                      });
-                      setHasUnsavedChanges(true);
-                    }}
-                    className="accent-emerald-600 rounded"
-                  />
-                  <span>Open to relocating outside my target cities</span>
-                </label>
+                <fieldset className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Geo &amp; Relocation Scope
+                  </legend>
+                  <div className="grid grid-cols-1 gap-2">
+                    {GEO_SCOPE_OPTIONS.map((opt) => {
+                      const currentScope = resolveCandidateGeoScope(profile);
+                      const selected = currentScope === opt.value;
+                      return (
+                        <label
+                          key={opt.value}
+                          className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            selected
+                              ? 'border-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-950/25'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] hover:border-slate-300 dark:hover:border-slate-700'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="geo_scope"
+                            value={opt.value}
+                            checked={selected}
+                            onChange={() => {
+                              const nextScope: CandidateGeoScope = opt.value;
+                              const cities = citiesText
+                                .split(/[,\n]/)
+                                .map((c) => c.trim())
+                                .filter(Boolean);
+                              const mergedRegions = Array.from(
+                                new Set([
+                                  ...cities.filter((c) => !/^remote$/i.test(c)),
+                                  ...opt.preferredRegions,
+                                ])
+                              );
+                              setProfile({
+                                ...profile,
+                                geo_scope: nextScope,
+                                open_to_relocation: opt.openToRelocation,
+                                relocation_preference: {
+                                  ...profile.relocation_preference,
+                                  willing: opt.openToRelocation,
+                                  preferred_regions: mergedRegions,
+                                },
+                              });
+                              setHasUnsavedChanges(true);
+                            }}
+                            className="mt-0.5 accent-emerald-600"
+                          />
+                          <div>
+                            <div className="font-medium text-slate-900 dark:text-white">
+                              {opt.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {opt.description}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <div className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-800">
+                  <div className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Discovery Feed Controls
+                  </div>
+                  <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(profile.enable_third_party_feeds)}
+                      onChange={(e) => {
+                        setProfile({
+                          ...profile,
+                          enable_third_party_feeds: e.target.checked,
+                        });
+                        setHasUnsavedChanges(true);
+                      }}
+                      className="accent-emerald-600 rounded"
+                    />
+                    <span>Include third-party remote job feeds (RemoteOK, Arbeitnow, Himalayas)</span>
+                  </label>
+                  <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(profile.enable_internshala)}
+                      onChange={(e) => {
+                        setProfile({
+                          ...profile,
+                          enable_internshala: e.target.checked,
+                        });
+                        setHasUnsavedChanges(true);
+                      }}
+                      className="accent-emerald-600 rounded"
+                    />
+                    <span>Include Internshala fresher / internship listings</span>
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -906,6 +1187,7 @@ export default function ProfileWorkspacePage() {
                           ...profile,
                           target_roles: tpl.target_roles,
                           target_cities: tpl.target_cities,
+                          geo_scope: tpl.geo_scope || resolveCandidateGeoScope(tpl),
                           open_to_relocation: tpl.open_to_relocation,
                           relocation_preference: tpl.relocation_preference,
                           min_salary_lpa: tpl.min_salary_lpa,
@@ -1079,35 +1361,65 @@ export default function ProfileWorkspacePage() {
           )}
 
           {/* Tracked Company Sources Table */}
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
-            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                Tracked Company Career Pages ({sources.length})
-              </span>
-              {sourcesLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />}
+          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
+            <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Tracked Company Career Pages ({sources.length})
+                </span>
+                <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
+                  {sources.filter((s) => s.enabled && s.lastStatus === 'ok').length} healthy
+                </span>
+                {sources.filter((s) => s.enabled && s.lastStatus === 'error').length > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60">
+                    {sources.filter((s) => s.enabled && s.lastStatus === 'error').length} errors
+                  </span>
+                )}
+                {sources.filter((s) => s.enabled && s.lastStatus === 'empty').length > 0 && (
+                  <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/35 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60">
+                    {sources.filter((s) => s.enabled && s.lastStatus === 'empty').length} empty
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {sourcesLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-500" />}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={testAllSources}
+                  disabled={testingAllSources || sources.filter((s) => s.enabled).length === 0}
+                  className="text-xs h-7 px-2.5"
+                >
+                  <RefreshCw className={`h-3 w-3 mr-1.5 ${testingAllSources ? 'animate-spin' : ''}`} />
+                  {testingAllSources ? 'Testing all...' : 'Test All Active'}
+                </Button>
+              </div>
             </div>
 
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-collapse responsive-table">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  <th className="py-2.5 px-5">Company</th>
-                  <th className="py-2.5 px-3">Detected Format</th>
-                  <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Jobs</th>
-                  <th className="py-2.5 px-5 text-right">Actions</th>
+                  <th scope="col" className="py-2.5 px-5">Company</th>
+                  <th scope="col" className="py-2.5 px-3">Detected Format</th>
+                  <th scope="col" className="py-2.5 px-3">Status</th>
+                  <th scope="col" className="py-2.5 px-3 text-right">Jobs</th>
+                  <th scope="col" className="py-2.5 px-5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
                 {sources.map((src) => {
                   const href = safeExternalUrl(src.careersUrl);
+                  const isGh404 =
+                    src.lastStatus === 'error' &&
+                    (/greenhouse/i.test(src.adapterType) || /greenhouse/i.test(src.careersUrl));
                   return (
                     <tr
                       key={src.id}
-                      className={`hover:bg-slate-50 dark:hover:bg-slate-800/35 ${
+                      className={`perf-row hover:bg-slate-50 dark:hover:bg-slate-800/35 ${
                         !src.enabled ? 'opacity-60' : ''
                       }`}
                     >
-                      <td className="py-3 px-5">
+                      <td data-label="Company" className="py-3 px-5">
                         <div className="font-medium text-slate-900 dark:text-white flex items-center gap-1.5">
                           <span>{src.companyName}</span>
                           {href !== '#' && (
@@ -1125,17 +1437,25 @@ export default function ProfileWorkspacePage() {
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-xs">
                           {src.regionTag} · {src.careersUrl}
                         </div>
+                        {src.lastStatus === 'error' && src.lastError && (
+                          <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5 max-w-sm">
+                            {src.lastError}
+                            {isGh404 ? ' — Check official company careers URL (Workday/Ashby/Greenhouse EU).' : ''}
+                          </div>
+                        )}
                       </td>
-                      <td className="py-3 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                      <td data-label="Format" className="py-3 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-300">
                         {src.adapterType}
                       </td>
-                      <td className="py-3 px-3">
+                      <td data-label="Status" className="py-3 px-3">
                         <span
                           className={`text-xs ${
                             !src.enabled
                               ? 'text-slate-400'
                               : src.lastStatus === 'ok'
                               ? 'text-emerald-600 dark:text-emerald-400'
+                              : src.lastStatus === 'empty'
+                              ? 'text-amber-600 dark:text-amber-400'
                               : src.lastStatus === 'error'
                               ? 'text-rose-600 dark:text-rose-400'
                               : 'text-slate-500 dark:text-slate-400'
@@ -1145,20 +1465,22 @@ export default function ProfileWorkspacePage() {
                             ? 'Paused'
                             : src.lastStatus === 'ok'
                             ? 'Verified'
+                            : src.lastStatus === 'empty'
+                            ? 'No openings'
                             : src.lastStatus === 'error'
                             ? 'Check failed'
                             : 'Ready'}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
+                      <td data-label="Jobs" className="py-3 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-200">
                         {src.lastJobCount}
                       </td>
-                      <td className="py-3 px-5">
+                      <td data-label="Actions" className="py-3 px-5">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => testExistingSource(src)}
-                            disabled={testingSourceId === src.id}
+                            disabled={testingSourceId === src.id || testingAllSources}
                             className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-emerald-600 cursor-pointer"
                             title="Test source now"
                           >
@@ -1198,6 +1520,163 @@ export default function ProfileWorkspacePage() {
           </div>
         </div>
       )}
+
+      {/* Resume Extraction Preview Dialog (Prevents silent profile wipes) */}
+      <dialog
+        ref={previewDialogRef}
+        aria-labelledby="resume-preview-title"
+        onClose={() => setResumePreview(null)}
+        className="w-full max-w-xl m-auto p-0 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl text-left text-slate-900 dark:text-slate-100"
+      >
+        {resumePreview && (
+          <div className="divide-y divide-slate-200 dark:divide-slate-800">
+            <div className="px-5 py-4 flex items-center justify-between">
+              <div>
+                <h2 id="resume-preview-title" className="text-sm font-display font-semibold">
+                  Review Extracted Resume Details
+                </h2>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Parsed via <span className="font-mono">{resumePreview.engineName}</span>. Confirm before updating your active profile.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => previewDialogRef.current?.close()}
+                aria-label="Close preview"
+                className="p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-xs">
+              {(resumePreview.wouldDropMetrics || resumePreview.wouldDropSkills) && (
+                <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 flex items-start gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <div>
+                    <strong>Existing data protected:</strong>{' '}
+                    {resumePreview.wouldDropMetrics
+                      ? 'No clean proof metrics were extracted from this upload — your current proof metrics are kept unchecked below unless you opt to clear them.'
+                      : 'No core skills were extracted — your existing skills are preserved below.'}
+                  </div>
+                </div>
+              )}
+
+              {resumePreview.warnings.length > 0 && (
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
+                  {resumePreview.warnings.join(' · ')}
+                </div>
+              )}
+
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resumePreview.applyContact}
+                  onChange={(e) =>
+                    setResumePreview({ ...resumePreview, applyContact: e.target.checked })
+                  }
+                  className="mt-0.5 accent-emerald-600"
+                />
+                <div>
+                  <div className="font-medium">Contact &amp; Portfolio</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {resumePreview.parsed.name || profile.name}
+                    {resumePreview.parsed.email ? ` · ${resumePreview.parsed.email}` : ''}
+                    {resumePreview.parsed.portfolio ? ` · ${resumePreview.parsed.portfolio}` : ''}
+                  </div>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resumePreview.applyMetrics}
+                  onChange={(e) =>
+                    setResumePreview({ ...resumePreview, applyMetrics: e.target.checked })
+                  }
+                  className="mt-0.5 accent-emerald-600"
+                />
+                <div className="flex-1">
+                  <div className="font-medium">
+                    Verified Proof Metrics ({resumePreview.extractedMetrics.length} found)
+                  </div>
+                  {resumePreview.extractedMetrics.length > 0 ? (
+                    <ul className="mt-1 space-y-1 text-[11px] text-slate-600 dark:text-slate-300 list-disc pl-4">
+                      {resumePreview.extractedMetrics.slice(0, 6).map((m, i) => (
+                        <li key={i}>{m}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      0 clean quantified metrics extracted. Leave unchecked to keep existing metrics.
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={resumePreview.applySkills}
+                  onChange={(e) =>
+                    setResumePreview({ ...resumePreview, applySkills: e.target.checked })
+                  }
+                  className="mt-0.5 accent-emerald-600"
+                />
+                <div className="flex-1">
+                  <div className="font-medium">
+                    Core Skills ({resumePreview.extractedSkills.length} found)
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {resumePreview.extractedSkills.join(', ') || 'None extracted.'}
+                  </div>
+                </div>
+              </label>
+
+              {resumePreview.extractedRoles.length > 0 && (
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resumePreview.applyRoles}
+                    onChange={(e) =>
+                      setResumePreview({ ...resumePreview, applyRoles: e.target.checked })
+                    }
+                    className="mt-0.5 accent-emerald-600"
+                  />
+                  <div className="flex-1">
+                    <div className="font-medium">
+                      Target Roles ({resumePreview.extractedRoles.length})
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {resumePreview.extractedRoles.join(' · ')}
+                    </div>
+                  </div>
+                </label>
+              )}
+            </div>
+
+            <div className="px-5 py-3.5 flex items-center justify-end gap-2 bg-slate-50 dark:bg-[#0D131F]">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => previewDialogRef.current?.close()}
+                className="text-xs h-8"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => applyParsedResume()}
+                disabled={saving}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+              >
+                <Save className="h-3.5 w-3.5 mr-1.5" />
+                Apply &amp; Save Profile
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </div>
   );
 }

@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { getAllSheetRows } from '@/lib/sheets';
 import { sanitizeCsvCell } from '@/lib/utils';
 
@@ -9,8 +13,8 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const cookieStore = cookies();
   const isAuthed = await isAuthorizedRequest(
-    cookieStore.get('kaisifos_auth')?.value,
-    cookieStore.get('kaisifos_locked')?.value
+    readAuthTokenFromCookies(cookieStore),
+    cookieStore.get(LOCKED_COOKIE_NAME)?.value
   );
   if (!isAuthed) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

@@ -1,4 +1,4 @@
-import { CandidateProfile } from './profile';
+import { CandidateProfile, sanitizeProofMetrics } from './profile';
 import {
   decodeAndStripHtml,
   evaluateHardEligibility,
@@ -8,6 +8,8 @@ import {
   extractHighSignalJdContext,
   SKILL_SYNONYMS,
   ROLE_SYNONYMS,
+  stripTemplatePlaceholders,
+  trimTrailingPeriod,
 } from './utils';
 import {
   callOpenRouterFreeJson,
@@ -131,16 +133,16 @@ const ROLE_STOP_WORDS = new Set([
 export async function generateStructuredJSONWithLLM<T = Record<string, unknown>>(
   prompt: string,
   systemInstruction = 'Output strictly valid JSON with no markdown fences.',
-  options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM'; totalBudgetMs?: number }
+  options?: { thinkingBudget?: number; thinkingLevel?: 'LOW' | 'MEDIUM'; totalBudgetMs?: number; maxTokens?: number }
 ): Promise<{ data: T; engine_used: string; fallback_chain_status: FallbackChainStatus } | null> {
-  const safeBudget = Math.max(2500, Math.min(18000, options?.totalBudgetMs ?? 6800));
+  const safeBudget = Math.max(2500, Math.min(28000, options?.totalBudgetMs ?? 11000));
   const result = await callOpenRouterFreeJson<T>({
     prompt,
     systemInstruction,
-    maxAttempts: 3,
-    timeoutMs: Math.min(5500, safeBudget),
+    maxAttempts: safeBudget >= 18000 ? 4 : 3,
+    timeoutMs: Math.min(7500, safeBudget),
     totalBudgetMs: safeBudget,
-    maxTokens: 1200,
+    maxTokens: options?.maxTokens ?? 1400,
     temperature: 0.1,
     appTitle: 'KaisifOS Job Workspace',
   });
@@ -401,12 +403,22 @@ export function deterministicEvaluateJob(
     !eligibility.flags.workAuthBlocked &&
     /relocation|visa\s*sponsor|accommodation|housing|flight|sponsorship/i.test(fullText);
 
-  const salaryFitScore = evaluateSalaryFloorSignal(
-    job.salary || '',
-    cleanDescription,
-    profile.min_salary_lpa || 8,
-    profile.min_salary_usd_annual || 30000
-  );
+  const jdSalarySignal =
+    jdClauses.meetsSalaryFloor === 'yes'
+      ? 2
+      : jdClauses.meetsSalaryFloor === 'no'
+      ? -4
+      : null;
+
+  const salaryFitScore =
+    jdSalarySignal !== null
+      ? jdSalarySignal
+      : evaluateSalaryFloorSignal(
+          job.salary || '',
+          cleanDescription,
+          profile.min_salary_lpa || 8,
+          profile.min_salary_usd_annual || 30000
+        );
 
   let compGeoMatch = 7;
   if (eligibility.flags.workAuthBlocked || eligibility.flags.geoBlocked) {
@@ -466,15 +478,29 @@ export function deterministicEvaluateJob(
     ? Math.min(48, rawTotal)
     : rawTotal;
 
-  const topMetric = profile.key_metrics?.[0] || 'measurable product & growth impact';
-  const secondMetric = profile.key_metrics?.[1] || 'end-to-end execution across core KPIs';
+  const safeMetrics = sanitizeProofMetrics(profile.key_metrics);
+  const topMetric = safeMetrics[0] ? trimTrailingPeriod(safeMetrics[0]) : '';
+  const secondMetric = safeMetrics[1] ? trimTrailingPeriod(safeMetrics[1]) : '';
   const displaySkills = matchedSkills.length > 0 ? matchedSkills : skillsList.slice(0, 3);
-  const skillsStr = displaySkills.slice(0, 3).join(', ');
+  const skillsStr = displaySkills.slice(0, 3).join(', ') || profile.target_roles?.[0] || 'product & growth systems';
   const companyLabel = job.company || 'your team';
 
-  const warmFounderDm = `Hi ${companyLabel} team — I noticed the ${job.title} opening and wanted to reach out directly. In my recent work, I delivered ${topMetric} and ${secondMetric} using ${skillsStr}. I'd love to bring that 0-to-1 momentum to ${companyLabel}.`;
-  const directMetricDm = `${companyLabel} — applying for ${job.title}. Relevant outcomes: ${topMetric}; ${secondMetric}. Core stack: ${skillsStr}. Portfolio: ${profile.portfolio}. Happy to share a 30-day execution plan.`;
-  const peerBuilderDm = `Hey ${companyLabel} builders — saw the ${job.title} role. I recently shipped work resulting in ${topMetric} (${skillsStr}). Excited about what you're building and would welcome a quick chat.`;
+  const proofPhrase =
+    topMetric && secondMetric
+      ? `${topMetric} and ${secondMetric}`
+      : topMetric || '';
+
+  const warmFounderDm = proofPhrase
+    ? `Hi ${companyLabel} team — I noticed the ${job.title} opening and wanted to reach out directly. In my recent work, I delivered ${proofPhrase} using ${skillsStr}. I'd love to bring that 0-to-1 momentum to ${companyLabel}.`
+    : `Hi ${companyLabel} team — I noticed the ${job.title} opening and wanted to reach out directly. My hands-on experience spans ${skillsStr}${profile.portfolio ? ` (${profile.portfolio})` : ''}, and I'd love to contribute quickly to ${companyLabel}.`;
+
+  const directMetricDm = proofPhrase
+    ? `${companyLabel} — applying for ${job.title}. Relevant outcomes: ${proofPhrase}. Core stack: ${skillsStr}. Portfolio: ${profile.portfolio}. Happy to share a 30-day execution plan.`
+    : `${companyLabel} — applying for ${job.title}. Verified stack: ${skillsStr}. Portfolio: ${profile.portfolio || 'Available on request'}. Happy to share a 30-day execution plan.`;
+
+  const peerBuilderDm = topMetric
+    ? `Hey ${companyLabel} builders — saw the ${job.title} role. I recently shipped work resulting in ${topMetric} (${skillsStr}). Excited about what you're building and would welcome a quick chat.`
+    : `Hey ${companyLabel} builders — saw the ${job.title} role. Working closely with ${skillsStr}, I'm excited about what you're shipping and would welcome a quick chat.`;
 
   const confidenceLevel: DefendabilityAudit['confidence_level'] =
     !eligibility.eligible
@@ -515,12 +541,14 @@ export function deterministicEvaluateJob(
         seniorityMatch >= 12
           ? `Calibrated for ${profile.experience_level} (${seniorityMatch}/15 Seniority)`
           : `Seniority stretch or tenure mismatch (${seniorityMatch}/15 Seniority)`
-      } · Location/Comp (${compGeoMatch}/15 Comp/Geo)`,
+      } · Location (${job.location || 'See JD'}) (${compGeoMatch}/15 Comp/Geo)`,
     ],
     gap: !eligibility.eligible
       ? eligibility.reasons[0]
       : seniorityMatch <= 7
-      ? `Role lists multi-year tenure expectations; mitigate by leading immediately with ${secondMetric}.`
+      ? secondMetric
+        ? `Role lists multi-year tenure expectations; mitigate by leading immediately with ${secondMetric}.`
+        : `Role lists multi-year tenure expectations; highlight hands-on shipping speed across ${skillsStr}.`
       : salaryFitScore < 0
       ? `Listed compensation falls below target floor; verify band before investing screening effort.`
       : `Highlight quantitative funnel & systems ownership (${displaySkills.slice(0, 2).join(' + ')}) during screening.`,
@@ -530,9 +558,13 @@ export function deterministicEvaluateJob(
       direct_metric: directMetricDm,
       peer_builder: peerBuilderDm,
     },
-    cold_email_subject: `${job.title} @ ${job.company} — ${topMetric}`,
-    cold_email_body: `Hi ${job.company} team,\n\nI am ${profile.name}, reaching out regarding the ${job.title} role.\n\nSelected highlights from my recent work:\n• ${topMetric}\n• ${secondMetric}\n• Core stack: ${displaySkills.slice(0, 4).join(', ')}\n\nPortfolio & case studies: ${profile.portfolio}\n\nBest regards,\n${profile.name}`,
-    resume_angle: `Lead summary with "${secondMetric}" and "${topMetric}", emphasizing ${skillsStr}`,
+    cold_email_subject: topMetric
+      ? `${job.title} @ ${job.company} — ${topMetric}`
+      : `${job.title} @ ${job.company} — ${profile.name}`,
+    cold_email_body: `Hi ${job.company} team,\n\nI am ${profile.name}, reaching out regarding the ${job.title} role.\n\nSelected highlights from my recent work:\n${topMetric ? `• ${topMetric}\n` : ''}${secondMetric ? `• ${secondMetric}\n` : ''}• Core stack: ${displaySkills.slice(0, 4).join(', ')}\n\nPortfolio & case studies: ${profile.portfolio || 'Available on request'}\n\nBest regards,\n${profile.name}`,
+    resume_angle: topMetric
+      ? `Lead summary with "${secondMetric || topMetric}"${secondMetric ? ` and "${topMetric}"` : ''}, emphasizing ${skillsStr}`
+      : `Lead summary with hands-on ${skillsStr} execution tailored for ${job.company}`,
     relocation_note:
       eligibility.flags.workAuthBlocked || eligibility.flags.geoBlocked
         ? eligibility.reasons[0]
@@ -544,7 +576,7 @@ export function deterministicEvaluateJob(
         ? 'Verified India / global remote eligibility with zero location restrictions'
         : 'Outside target hubs — confirm location flexibility in initial screen',
     defendability: {
-      verified_claims: [topMetric, ...matchedSkills.slice(0, 4)],
+      verified_claims: [topMetric, ...matchedSkills.slice(0, 4)].filter(Boolean),
       inferred_transfers:
         matchedRoles.length > 0 ? [`Transferable execution into ${matchedRoles[0]}`] : [],
       unverified_gaps:
@@ -614,20 +646,23 @@ export async function evaluateJobWithFreeChain(
     ? `Candidate is open to relocation to ${profile.relocation_preference?.preferred_regions?.join(', ') || 'global hubs'} if sponsorship/relocation is viable; still penalize US/EU roles stating no sponsorship or STEM OPT exclusion.`
     : `STRICT LOCATION RULE: Candidate requires ${profile.target_cities.join(', ')} or genuinely unrestricted India/Worldwide Remote. Assign comp_geo_match <= 2 and cap total score <= 32 if the JD requires US/UK/EU/CA work authorization, states no visa sponsorship / no STEM OPT, or states remote preference/residency/quarterly travel for NYC, Seattle, SF Bay Area, or non-target hubs.`;
 
+  const cleanMetrics = sanitizeProofMetrics(profile.key_metrics);
   const prompt = `You are a technical recruiting intelligence system evaluating a job opening for ${profile.name}.
 Return ONLY valid JSON matching the exact schema below. No markdown fences.
 
-CRITICAL GROUNDING RULE:
+CRITICAL GROUNDING RULES:
 - NEVER invent candidate metrics, employers, percentages, years of experience, or tools that are not explicitly listed under CANDIDATE PROFILE.
 - Distinguish between "verified_claims" (directly in CANDIDATE PROFILE) and "inferred_transfers" (adjacent transferable capabilities).
+- PLACEHOLDER BAN: NEVER write "[Hiring Manager Name]", "[Recruiter Name]", "[Your Name]", "[Candidate Name]", "TBD", "N/A", or "Nothing". When no recipient name is known, write "Hi ${job.company || 'team'}".
+- VERIFIED LOCATION RULE: Treat "${job.location || 'Unspecified'}" as the canonical listing location in match_reasons and gap unless the JD body proves an explicit hard restriction. NEVER claim this role is located in a contradictory city.
 
 CANDIDATE PROFILE:
 - Name: ${profile.name}
 - Experience: ${profile.experience_level} (${profile.experience_years} full-time years)
 - Target Roles: ${profile.target_roles.join(', ')}
-- Target Cities: ${profile.target_cities.join(', ')} (Open to relocation: ${profile.open_to_relocation}, Regions: ${profile.relocation_preference?.preferred_regions?.join(', ')})
+- Target Cities: ${profile.target_cities.join(', ')} (Scope: ${profile.geo_scope || (profile.open_to_relocation ? 'relocate' : 'target_cities_only')}, Regions: ${profile.relocation_preference?.preferred_regions?.join(', ')})
 - Minimum Compensation: ₹${profile.min_salary_lpa} LPA India / $${profile.min_salary_usd_annual} USD abroad
-- Quantified Proof Metrics: ${profile.key_metrics.join(' | ')}
+- Verified Quantified Proof Metrics: ${cleanMetrics.length > 0 ? cleanMetrics.join(' | ') : 'None listed — rely strictly on verified skills below'}
 - Core Skills: ${profile.skills.join(', ')}
 
 TARGET JOB:
@@ -791,13 +826,19 @@ Return JSON with exact evidence-first key order:
       strArrOr(parsed.match_reasons, baseline.match_reasons),
       { role_match, skill_match, seniority_match, comp_geo_match },
       baseline.match_reasons
+    ).map((r) => stripTemplatePlaceholders(r, profile.name));
+
+    const effectiveGap = stripTemplatePlaceholders(
+      !eligibility.eligible
+        ? eligibility.reasons[0]
+        : llmFlaggedGeoOrWorkAuthBlocker
+        ? strOr(parsed.location_or_visa_constraint, 'Blocked: Non-target geo or work-authorization restriction detected')
+        : strOr(parsed.gap, baseline.gap),
+      profile.name
     );
 
-    const effectiveGap = !eligibility.eligible
-      ? eligibility.reasons[0]
-      : llmFlaggedGeoOrWorkAuthBlocker
-      ? strOr(parsed.location_or_visa_constraint, 'Blocked: Non-target geo or work-authorization restriction detected')
-      : strOr(parsed.gap, baseline.gap);
+    const sanitizedWarmFounder = stripTemplatePlaceholders(warmFounder, profile.name);
+    const sanitizedDmDraft = stripTemplatePlaceholders(strOr(parsed.dm_draft, sanitizedWarmFounder), profile.name);
 
     return {
       score: reconciledScore,
@@ -823,15 +864,15 @@ Return JSON with exact evidence-first key order:
       ).slice(0, 4),
       match_reasons: matchReasons,
       gap: effectiveGap,
-      dm_draft: strOr(parsed.dm_draft, warmFounder),
+      dm_draft: sanitizedDmDraft,
       outreach_tones: {
-        warm_founder: warmFounder,
-        direct_metric: strOr(rawTones.direct_metric, baseline.outreach_tones.direct_metric),
-        peer_builder: strOr(rawTones.peer_builder, baseline.outreach_tones.peer_builder),
+        warm_founder: sanitizedWarmFounder,
+        direct_metric: stripTemplatePlaceholders(strOr(rawTones.direct_metric, baseline.outreach_tones.direct_metric), profile.name),
+        peer_builder: stripTemplatePlaceholders(strOr(rawTones.peer_builder, baseline.outreach_tones.peer_builder), profile.name),
       },
-      cold_email_subject: strOr(parsed.cold_email_subject, baseline.cold_email_subject),
-      cold_email_body: strOr(parsed.cold_email_body, baseline.cold_email_body),
-      resume_angle: strOr(parsed.resume_angle, baseline.resume_angle),
+      cold_email_subject: stripTemplatePlaceholders(strOr(parsed.cold_email_subject, baseline.cold_email_subject), profile.name),
+      cold_email_body: stripTemplatePlaceholders(strOr(parsed.cold_email_body, baseline.cold_email_body), profile.name),
+      resume_angle: stripTemplatePlaceholders(strOr(parsed.resume_angle, baseline.resume_angle), profile.name),
       relocation_note:
         eligibility.flags.workAuthBlocked || eligibility.flags.geoBlocked
           ? eligibility.reasons[0]

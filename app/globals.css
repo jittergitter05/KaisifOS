@@ -8,6 +8,7 @@
 }
 
 :root {
+  color-scheme: light;
   --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -24,6 +25,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Obsidian Slate Dark Theme Semantic Tokens */
   --bg-canvas: #0B0F17;
   --bg-card: #111827;
@@ -77,4 +79,74 @@ body {
 .hide-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Native HTML form validation styling after user interaction */
+input:user-invalid,
+textarea:user-invalid,
+select:user-invalid {
+  border-color: rgb(225 29 72);
+}
+
+/* Modal dialog backdrop */
+dialog::backdrop {
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+/* Content-visibility hint for long job/source tables */
+.perf-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 68px;
+}
+
+/* Container-responsive table layout: converts wide tables into zero-overflow stacked cards on mobile */
+.responsive-table-wrap {
+  container-type: inline-size;
+  container-name: data-table;
+}
+
+@container data-table (max-width: 580px) {
+  .responsive-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .responsive-table,
+  .responsive-table tbody,
+  .responsive-table tr,
+  .responsive-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .responsive-table tr {
+    padding: 0.75rem 1rem;
+  }
+
+  .responsive-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.25rem 0;
+    text-align: left;
+  }
+
+  .responsive-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.6875rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    flex-shrink: 0;
+  }
+
+  .responsive-table td[data-full="true"] {
+    display: block;
+    padding: 0.35rem 0;
+  }
 }

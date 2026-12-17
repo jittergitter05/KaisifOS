@@ -1,13 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
 import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
+import {
+  type CandidateGeoScope,
   FORK_PROFILE_TEMPLATES,
   CandidateProfile,
   DEFAULT_ATS_COMPANIES,
   DEFAULT_CAREER_URLS,
   getCandidateProfileAsync,
   saveCandidateProfileAsync,
+  sanitizeProofMetrics,
   parseWorkdayBoardTarget,
   type WorkdayBoardTarget,
 } from '@/lib/profile';
@@ -31,8 +38,8 @@ export async function GET(request: NextRequest) {
 
   if (!isPublic) {
     const cookieStore = cookies();
-    const authCookie = cookieStore.get('kaisifos_auth')?.value;
-    const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+    const authCookie = readAuthTokenFromCookies(cookieStore);
+    const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
     if (!(await isAuthorizedRequest(authCookie, lockedCookie))) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -74,8 +81,8 @@ export async function POST(request: NextRequest) {
   }
 
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
 
   try {
     const authorized = await isAuthorizedRequest(authCookie, lockedCookie);
@@ -145,16 +152,37 @@ export async function POST(request: NextRequest) {
       return out;
     };
 
+    const VALID_GEO_SCOPES = new Set<CandidateGeoScope>([
+      'target_cities_only',
+      'target_cities_and_india_remote',
+      'relocate_india',
+      'global_remote',
+    ]);
+    const requestedGeoScope =
+      typeof body.geo_scope === 'string' && VALID_GEO_SCOPES.has(body.geo_scope as CandidateGeoScope)
+        ? (body.geo_scope as CandidateGeoScope)
+        : undefined;
+
+    const syncedOpenReloc = requestedGeoScope
+      ? requestedGeoScope === 'relocate_india' || requestedGeoScope === 'global_remote'
+      : typeof body.open_to_relocation === 'boolean'
+      ? body.open_to_relocation
+      : current.open_to_relocation;
+
+    const syncedWilling = requestedGeoScope
+      ? syncedOpenReloc
+      : typeof body.relocation_preference?.willing === 'boolean'
+      ? body.relocation_preference.willing
+      : Boolean(syncedOpenReloc);
+
     const updatedProfile: CandidateProfile = {
       system_name: String(body.system_name || current.system_name || siteConfig.name).trim().slice(0, 80),
       name: String(body.name).trim().slice(0, 120),
       email: String(body.email ?? current.email ?? '').trim().slice(0, 120),
       target_roles: sanitizeStringArray(body.target_roles, current.target_roles),
       target_cities: sanitizeStringArray(body.target_cities, current.target_cities),
-      open_to_relocation:
-        typeof body.open_to_relocation === 'boolean'
-          ? body.open_to_relocation
-          : current.open_to_relocation,
+      open_to_relocation: syncedOpenReloc,
+      geo_scope: requestedGeoScope ?? current.geo_scope,
       enable_internshala:
         typeof body.enable_internshala === 'boolean'
           ? body.enable_internshala
@@ -164,10 +192,7 @@ export async function POST(request: NextRequest) {
           ? body.enable_third_party_feeds
           : Boolean(current.enable_third_party_feeds),
       relocation_preference: {
-        willing:
-          typeof body.relocation_preference?.willing === 'boolean'
-            ? body.relocation_preference.willing
-            : Boolean(body.open_to_relocation ?? current.relocation_preference?.willing ?? true),
+        willing: syncedWilling,
         requirements: sanitizeStringArray(
           body.relocation_preference?.requirements,
           current.relocation_preference?.requirements
@@ -194,7 +219,9 @@ export async function POST(request: NextRequest) {
         .trim()
         .slice(0, 120),
       portfolio: sanitizeHttpUrl(body.portfolio ?? current.portfolio ?? '', 300),
-      key_metrics: sanitizeStringArray(body.key_metrics, current.key_metrics),
+      key_metrics: Array.isArray(body.key_metrics)
+        ? sanitizeProofMetrics(body.key_metrics)
+        : sanitizeProofMetrics(current.key_metrics),
       skills: sanitizeStringArray(body.skills, current.skills),
       languages: sanitizeStringArray(body.languages, current.languages),
       resume_synthesizer_url: sanitizeHttpUrl(

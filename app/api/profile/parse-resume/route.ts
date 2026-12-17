@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { parseResumeInput, ResumeInputError } from '@/lib/resume-parser';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
@@ -33,8 +38,8 @@ export async function POST(req: NextRequest) {
   }
 
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
   if (!(await isAuthorizedRequest(authCookie, lockedCookie))) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

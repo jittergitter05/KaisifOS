@@ -1,4 +1,7 @@
 import { siteConfig } from '../config/site';
+import type { CandidateGeoScope } from './eligibility';
+
+export type { CandidateGeoScope };
 
 export interface WorkdayBoardTarget {
   tenant: string;
@@ -91,6 +94,7 @@ export interface CandidateProfile {
   target_roles: string[];
   target_cities: string[];
   open_to_relocation: boolean;
+  geo_scope?: CandidateGeoScope;
   enable_internshala?: boolean;
   enable_third_party_feeds?: boolean;
   relocation_preference: {
@@ -113,10 +117,10 @@ export interface CandidateProfile {
 }
 
 export const DEFAULT_CAREER_URLS: string[] = [
-  'https://www.postman.com/company/careers/',
-  'https://razorpay.com/jobs/',
+  'https://postman.wd108.myworkdayjobs.com/careers',
+  'https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited',
   'https://www.darwinbox.com/careers',
-  'https://www.keka.com/careers',
+  'https://hr.keka.com/careers',
   'https://careers.swiggy.com/',
   'https://linear.app/careers',
   'https://posthog.com/careers',
@@ -124,27 +128,25 @@ export const DEFAULT_CAREER_URLS: string[] = [
 
 export const DEFAULT_ATS_COMPANIES: AtsCompanyTargets = {
   greenhouse: [
-    'razorpay',
-    'postman',
-    'browserstack',
-    'chargebee',
-    'phonepe',
+    'razorpaysoftwareprivatelimited',
     'groww',
     'stripe',
     'vercel',
     'cloudflare',
     'rubrik',
   ],
-  lever: ['zepto', 'cred', 'meesho', 'keka', 'mistral'],
-  ashby: ['linear', 'posthog', 'supabase', 'langchain'],
-  workable: ['raycast'],
-  smartrecruiters: ['Visa', 'PublicisSapient', 'BoschGroup'],
+  lever: ['zepto', 'cred', 'meesho'],
+  ashby: ['linear', 'posthog', 'supabase', 'langchain', 'raycast', 'mistral'],
+  workable: [],
+  smartrecruiters: ['PhonePe', 'Visa', 'PublicisSapient', 'BoschGroup'],
   recruitee: ['framer'],
   workday: [
     { tenant: 'salesforce', site: 'External_Career_Site', host: 'wd12', company: 'Salesforce' },
     { tenant: 'servicenow', site: 'Careers', host: 'wd1', company: 'ServiceNow' },
     { tenant: 'nvidia', site: 'NVIDIAExternalCareerSite', host: 'wd5', company: 'NVIDIA' },
     { tenant: 'adobe', site: 'external_experienced', host: 'wd5', company: 'Adobe' },
+    { tenant: 'postman', site: 'careers', host: 'wd108', company: 'Postman' },
+    { tenant: 'browserstack', site: 'External', host: 'wd3', company: 'BrowserStack' },
   ],
 };
 
@@ -194,6 +196,7 @@ export const FORK_PROFILE_TEMPLATES: Record<string, CandidateProfile> = {
     ],
     target_cities: ['Hyderabad'],
     open_to_relocation: false,
+    geo_scope: 'target_cities_and_india_remote',
     enable_internshala: false,
     relocation_preference: {
       willing: false,
@@ -252,6 +255,7 @@ export const FORK_PROFILE_TEMPLATES: Record<string, CandidateProfile> = {
     ],
     target_cities: ['Remote', 'San Francisco', 'Bengaluru', 'London'],
     open_to_relocation: true,
+    geo_scope: 'global_remote',
     relocation_preference: {
       willing: true,
       requirements: ['Visa sponsorship & relocation stipend for international hubs'],
@@ -297,6 +301,7 @@ export const FORK_PROFILE_TEMPLATES: Record<string, CandidateProfile> = {
     ],
     target_cities: ['Bengaluru', 'Hyderabad', 'Mumbai', 'Remote'],
     open_to_relocation: true,
+    geo_scope: 'global_remote',
     relocation_preference: {
       willing: true,
       requirements: ['Relocation assistance or remote flexibility'],
@@ -341,6 +346,7 @@ export const FORK_PROFILE_TEMPLATES: Record<string, CandidateProfile> = {
     ],
     target_cities: ['Remote'],
     open_to_relocation: true,
+    geo_scope: 'global_remote',
     relocation_preference: {
       willing: true,
       requirements: [],
@@ -397,4 +403,107 @@ export function detectMatchingPresetKey(
   }
 
   return bestKey;
+}
+
+export const PLACEHOLDER_PROOF_METRIC_RE =
+  /^(?:nothing|none|n\/?a|na|nil|null|tbd|placeholder|unknown|none yet|no metrics?|no data|unavailable|not available|not applicable|verified profile proof|quantified 0-to-1.*|relevant experience from candidate profile|[-—–_.]+)$/i;
+
+export const VALID_GEO_SCOPES: ReadonlySet<CandidateGeoScope> = new Set([
+  'target_cities_only',
+  'target_cities_and_india_remote',
+  'relocate_india',
+  'global_remote',
+]);
+
+export const GEO_SCOPE_OPTIONS: Array<{
+  value: CandidateGeoScope;
+  label: string;
+  description: string;
+  preferredRegions: string[];
+  openToRelocation: boolean;
+}> = [
+  {
+    value: 'target_cities_only',
+    label: 'Target Cities Only (Strict Local)',
+    description: 'Only match onsite/hybrid jobs located in your preferred cities.',
+    preferredRegions: ['Hyderabad'],
+    openToRelocation: false,
+  },
+  {
+    value: 'target_cities_and_india_remote',
+    label: 'Preferred Cities + India Remote Only',
+    description: 'Matches roles in your preferred cities plus genuine Remote-in-India roles (no relocation).',
+    preferredRegions: ['Hyderabad', 'India Remote'],
+    openToRelocation: false,
+  },
+  {
+    value: 'relocate_india',
+    label: 'Open to Relocate Across India',
+    description: 'Includes major Indian hubs (Bengaluru, Mumbai, Pune, NCR) plus India Remote.',
+    preferredRegions: ['India', 'Bengaluru', 'Hyderabad', 'Mumbai', 'Delhi NCR', 'India Remote'],
+    openToRelocation: true,
+  },
+  {
+    value: 'global_remote',
+    label: 'Global Remote / Worldwide Relocation',
+    description: 'Accepts worldwide remote roles and international relocation opportunities.',
+    preferredRegions: ['Global Remote', 'India Remote'],
+    openToRelocation: true,
+  },
+];
+
+/**
+ * Strips placeholder strings ("Nothing", "N/A", "Verified profile proof", etc.),
+ * normalizes whitespace, and deduplicates proof metrics case-insensitively.
+ */
+export function sanitizeProofMetrics(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const item of raw) {
+    const text = String(item ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 200);
+    if (!text || text.length < 4) continue;
+    if (PLACEHOLDER_PROOF_METRIC_RE.test(text)) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(text);
+    if (cleaned.length >= 12) break;
+  }
+  return cleaned;
+}
+
+export function resolveCandidateGeoScope(
+  profile: Partial<CandidateProfile> | null | undefined
+): CandidateGeoScope {
+  if (
+    profile?.geo_scope &&
+    VALID_GEO_SCOPES.has(profile.geo_scope as CandidateGeoScope)
+  ) {
+    return profile.geo_scope as CandidateGeoScope;
+  }
+  const willing = profile?.open_to_relocation ?? profile?.relocation_preference?.willing;
+  const regions = profile?.relocation_preference?.preferred_regions || [];
+  if (willing) {
+    const hasGlobal = regions.some(
+      (r) =>
+        /\b(global|worldwide|anywhere|us|uk|europe|singapore|uae|remote)\b/i.test(r) &&
+        !/india\s*remote/i.test(r)
+    );
+    const hasIndiaOnly =
+      regions.length > 0 &&
+      regions.every((r) =>
+        /india|hyderabad|bengaluru|bangalore|mumbai|pune|delhi|chennai|noida|gurgaon|gurugram/i.test(
+          r
+        )
+      );
+    return hasIndiaOnly && !hasGlobal ? 'relocate_india' : 'global_remote';
+  }
+  if (regions.some((r) => /remote/i.test(r))) {
+    return 'target_cities_and_india_remote';
+  }
+  return 'target_cities_only';
 }

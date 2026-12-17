@@ -361,7 +361,11 @@ export function scoreJobDeterministic(job, profile) {
       : 6;
 
   if (!eligibility.flags.workAuthBlocked && !eligibility.flags.geoBlocked) {
-    if (job.salary_min && Number(job.salary_min) > 0) {
+    if (jdClauses?.meetsSalaryFloor === 'yes') {
+      compGeoScore = Math.min(15, compGeoScore + 1);
+    } else if (jdClauses?.meetsSalaryFloor === 'no') {
+      compGeoScore = Math.max(2, compGeoScore - 4);
+    } else if (job.salary_min && Number(job.salary_min) > 0) {
       const minUsd = profile.min_salary_usd_annual || 30000;
       const annual = Number(job.salary_min) < 500 ? Number(job.salary_min) * 1000 : Number(job.salary_min);
       compGeoScore = Math.min(15, Math.max(2, annual >= minUsd ? compGeoScore + 1 : compGeoScore - 4));
@@ -1957,7 +1961,9 @@ async function main() {
   resetProviderBreakers();
 
   try {
-    const profilePath = path.join(__dirname, '../data/profile.json');
+    const localProfilePath = path.join(__dirname, '../data/profile.json');
+    const exampleProfilePath = path.join(__dirname, '../data/profile.example.json');
+    const profilePath = fs.existsSync(localProfilePath) ? localProfilePath : exampleProfilePath;
     const neonConfigured = isNeonPostgresConfigured();
     const hasSheetsConfig = Boolean(
       process.env.GOOGLE_SERVICE_KEY_BASE64?.trim() && process.env.GOOGLE_SHEET_ID?.trim()

@@ -12,10 +12,21 @@ export interface EligibilityJobInput {
   discoveredDate?: string | null;
 }
 
+export type CandidateGeoScope =
+  | 'target_cities_only'
+  | 'target_cities_and_india_remote'
+  | 'relocate_india'
+  | 'global_remote';
+
 export interface EligibilityProfileInput {
   target_roles?: string[];
   target_cities?: string[];
   open_to_relocation?: boolean;
+  geo_scope?: CandidateGeoScope;
+  relocation_preference?: {
+    willing?: boolean;
+    preferred_regions?: string[];
+  };
   experience_years?: number;
   experience_level?: string;
   max_job_age_days?: number;
@@ -57,6 +68,7 @@ export interface HardEligibilityResult {
 }
 
 export function decodeAndStripHtml(input: string): string;
+export function normalizeApplyUrl(rawUrl: string | undefined | null): string;
 export function extractRequiredYearsStrict(fullText: string): number | null;
 export function buildCanonicalJobKey(
   company: string | { display_name?: string } | undefined | null,

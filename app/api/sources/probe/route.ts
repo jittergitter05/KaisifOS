@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { probeCareerSourceUrl } from '@/lib/career-sources';
 import { isNeonPostgresConfigured, updateNeonCareerSourceHealth } from '@/lib/neon-db.js';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
@@ -15,8 +20,8 @@ export async function POST(req: NextRequest) {
 
   const cookieStore = cookies();
   const isAuthed = await isAuthorizedRequest(
-    cookieStore.get('kaisifos_auth')?.value,
-    cookieStore.get('kaisifos_locked')?.value
+    readAuthTokenFromCookies(cookieStore),
+    cookieStore.get(LOCKED_COOKIE_NAME)?.value
   );
   if (!isAuthed) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -33,15 +38,26 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const rawUrl = String(body.career_url || body.url || '').trim();
+    const rawUrl = String(body.career_url || body.careersUrl || body.url || '').trim();
     if (!rawUrl) {
       return NextResponse.json({ error: 'Please enter a company website or career page URL.' }, { status: 400 });
     }
-    const companyHint = typeof body.company_name === 'string' ? body.company_name : undefined;
+    const companyHint =
+      typeof body.company_name === 'string'
+        ? body.company_name
+        : typeof body.companyName === 'string'
+        ? body.companyName
+        : undefined;
     const probe = await probeCareerSourceUrl(rawUrl, companyHint);
 
-    if (typeof body.sourceId === 'string' && body.sourceId.trim() && isNeonPostgresConfigured()) {
-      await updateNeonCareerSourceHealth(body.sourceId.trim(), {
+    const targetSourceId =
+      typeof body.sourceId === 'string'
+        ? body.sourceId.trim()
+        : typeof body.id === 'string'
+        ? body.id.trim()
+        : '';
+    if (targetSourceId && isNeonPostgresConfigured()) {
+      await updateNeonCareerSourceHealth(targetSourceId, {
         status: probe.ok ? (probe.jobs_found > 0 ? 'ok' : 'empty') : 'error',
         jobCount: probe.jobs_found,
         error: probe.error || '',

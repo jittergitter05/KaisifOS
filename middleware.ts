@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { isAuthorizedRequest } from '@/lib/auth';
+import { isAuthorizedRequest, LOCKED_COOKIE_NAME, readAuthTokenFromCookies } from '@/lib/auth';
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -8,8 +8,8 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const authCookie = request.cookies.get('kaisifos_auth')?.value;
-  const lockedCookie = request.cookies.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(request.cookies);
+  const lockedCookie = request.cookies.get(LOCKED_COOKIE_NAME)?.value;
 
   const authorized = await isAuthorizedRequest(authCookie, lockedCookie);
 

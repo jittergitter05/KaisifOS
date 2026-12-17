@@ -42,11 +42,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem('career_os_theme');if(t==='light'){document.documentElement.classList.remove('dark');document.documentElement.classList.add('light');}}catch(e){}`,
+            __html: `try{var t=localStorage.getItem('career_os_theme');var isLight=t==='light';document.documentElement.classList.remove('dark','light');document.documentElement.classList.add(isLight?'light':'dark');document.documentElement.style.colorScheme=isLight?'light':'dark';}catch(e){document.documentElement.classList.add('dark');}`,
           }}
         />
       </head>

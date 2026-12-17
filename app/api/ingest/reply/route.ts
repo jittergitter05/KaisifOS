@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
 import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
 import {
   getNeonAppliedJobs,
@@ -58,8 +63,8 @@ async function authorizeReplyRequest(
   }
 
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
   const sessionOk = await isAuthorizedRequest(authCookie, lockedCookie);
   if (!sessionOk) {
     return { ok: false, status: 401, error: 'Unauthorized' };

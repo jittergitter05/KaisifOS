@@ -16,6 +16,7 @@ import {
   CheckCircle2,
   AlertTriangle,
 } from 'lucide-react';
+import { applyThemeChoice } from '@/components/ThemeToggle';
 
 interface CommandAction {
   id: string;
@@ -97,14 +98,7 @@ export default function CommandPalette({
 
   const toggleTheme = useCallback(() => {
     const isLight = document.documentElement.classList.contains('light');
-    const next = isLight ? 'dark' : 'light';
-    try {
-      localStorage.setItem('career_os_theme', next);
-    } catch {
-      // ignore
-    }
-    document.documentElement.classList.remove('dark', 'light');
-    document.documentElement.classList.add(next);
+    applyThemeChoice(isLight ? 'dark' : 'light');
     setOpen(false);
   }, [setOpen]);
 

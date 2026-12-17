@@ -4,11 +4,13 @@ import {
   extractJsonLdJobPostings,
   extractKekaOrDarwinboxJobs,
   extractNextDataJobPostings,
+  fetchKekaEmbedApiJobs,
   fetchRecruiteeBoards,
   fetchSmartRecruitersBoards,
   fetchWorkableBoards,
   fetchWorkdayBoards,
   safePublicFetch,
+  scoreBoardPostingPriority,
   type ScrapedCareerJob,
 } from './career-scraper';
 import { decodeAndStripHtml } from './eligibility';
@@ -90,7 +92,7 @@ export const CURATED_CAREER_PACKS: CuratedCareerPack[] = [
       },
       {
         company_name: 'Keka',
-        career_url: 'https://www.keka.com/careers',
+        career_url: 'https://hr.keka.com/careers',
         adapter_type: 'keka_darwinbox',
         category_tag: 'Hyderabad Tech',
       },
@@ -124,30 +126,37 @@ export const CURATED_CAREER_PACKS: CuratedCareerPack[] = [
     sources: [
       {
         company_name: 'Razorpay',
-        career_url: 'https://boards.greenhouse.io/razorpay',
+        career_url: 'https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited',
         adapter_type: 'greenhouse',
-        adapter_config: { slug: 'razorpay' },
+        adapter_config: { slug: 'razorpaysoftwareprivatelimited' },
         category_tag: 'India SaaS',
       },
       {
         company_name: 'Postman',
-        career_url: 'https://boards.greenhouse.io/postman',
-        adapter_type: 'greenhouse',
-        adapter_config: { slug: 'postman' },
+        career_url: 'https://postman.wd108.myworkdayjobs.com/careers',
+        adapter_type: 'workday',
+        adapter_config: { tenant: 'postman', host: 'wd108', site: 'careers' },
         category_tag: 'India SaaS',
       },
       {
         company_name: 'BrowserStack',
-        career_url: 'https://boards.greenhouse.io/browserstack',
-        adapter_type: 'greenhouse',
-        adapter_config: { slug: 'browserstack' },
+        career_url: 'https://browserstack.wd3.myworkdayjobs.com/External',
+        adapter_type: 'workday',
+        adapter_config: { tenant: 'browserstack', host: 'wd3', site: 'External' },
         category_tag: 'India SaaS',
       },
       {
-        company_name: 'Chargebee',
-        career_url: 'https://boards.greenhouse.io/chargebee',
+        company_name: 'Groww',
+        career_url: 'https://boards.greenhouse.io/groww',
         adapter_type: 'greenhouse',
-        adapter_config: { slug: 'chargebee' },
+        adapter_config: { slug: 'groww' },
+        category_tag: 'India SaaS',
+      },
+      {
+        company_name: 'PhonePe',
+        career_url: 'https://jobs.smartrecruiters.com/PhonePe',
+        adapter_type: 'smartrecruiters',
+        adapter_config: { slug: 'PhonePe' },
         category_tag: 'India SaaS',
       },
       {
@@ -201,8 +210,8 @@ export const CURATED_CAREER_PACKS: CuratedCareerPack[] = [
       },
       {
         company_name: 'Raycast',
-        career_url: 'https://apply.workable.com/raycast',
-        adapter_type: 'workable',
+        career_url: 'https://app.ashbyhq.com/raycast',
+        adapter_type: 'ashby',
         adapter_config: { slug: 'raycast' },
         category_tag: 'Global Remote',
       },
@@ -214,10 +223,10 @@ export const CURATED_CAREER_PACKS: CuratedCareerPack[] = [
         category_tag: 'Global Remote',
       },
       {
-        company_name: 'Framer',
-        career_url: 'https://framer.recruitee.com/',
-        adapter_type: 'recruitee',
-        adapter_config: { slug: 'framer' },
+        company_name: 'Mistral AI',
+        career_url: 'https://app.ashbyhq.com/mistral',
+        adapter_type: 'ashby',
+        adapter_config: { slug: 'mistral' },
         category_tag: 'Global Remote',
       },
     ],
@@ -275,7 +284,9 @@ export function detectDirectAtsFromUrl(rawUrl: string): {
     if (host.includes('greenhouse.io')) {
       const slug = segments[0] === 'v1' ? segments[2] : segments[0];
       if (slug && !['embed', 'assets'].includes(slug.toLowerCase())) {
-        return { adapter_type: 'greenhouse', adapter_config: { slug: slug.toLowerCase() } };
+        const config: Record<string, unknown> = { slug: slug.toLowerCase() };
+        if (host.includes('.eu.')) config.eu = true;
+        return { adapter_type: 'greenhouse', adapter_config: config };
       }
     }
     if (host.includes('lever.co')) {
@@ -320,24 +331,47 @@ export function detectDirectAtsFromUrl(rawUrl: string): {
   return null;
 }
 
-async function fetchGreenhouseSingle(slug: string, companyHint?: string): Promise<ScrapedCareerJob[]> {
-  const res = await fetch(
-    `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs?content=true`,
+async function fetchGreenhouseSingle(
+  slug: string,
+  companyHint?: string,
+  isEu = false
+): Promise<ScrapedCareerJob[]> {
+  const apiHost = isEu ? 'boards-api.eu.greenhouse.io' : 'boards-api.greenhouse.io';
+  let res = await fetch(
+    `https://${apiHost}/v1/boards/${encodeURIComponent(slug)}/jobs?content=true`,
     { signal: AbortSignal.timeout(6500) }
   );
-  if (!res.ok) throw new Error(`Greenhouse HTTP ${res.status}`);
+  if (res.status === 404 && !isEu) {
+    res = await fetch(
+      `https://boards-api.eu.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs?content=true`,
+      { signal: AbortSignal.timeout(6500) }
+    );
+  }
+  if (!res.ok) {
+    throw new Error(
+      `Greenhouse HTTP ${res.status} — board "${slug}" not found. Try job-boards.greenhouse.io/<slug> or paste the company's /careers URL.`
+    );
+  }
   const data = await res.json();
   const list = Array.isArray(data?.jobs) ? data.jobs : [];
   const company = companyHint || slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return list.slice(0, 30).map((j: any) => ({
+  const prioritized = [...list]
+    .sort(
+      (a: any, b: any) =>
+        scoreBoardPostingPriority(b.title || '', b.location?.name || '') -
+        scoreBoardPostingPriority(a.title || '', a.location?.name || '')
+    )
+    .slice(0, 40);
+  return prioritized.map((j: any) => ({
     id: `gh_${slug}_${j.id}`,
     title: String(j.title || '').trim(),
     company,
     location: String(j.location?.name || 'Remote / Hybrid'),
     salary: 'Not listed',
     description: decodeAndStripHtml(j.content || '').slice(0, 12000),
-    url: String(j.absolute_url || `https://boards.greenhouse.io/${slug}/jobs/${j.id}`),
+    url: String(j.absolute_url || `https://job-boards.greenhouse.io/${slug}/jobs/${j.id}`),
     source: `${company} Careers`,
+    postedAt: j.first_published || j.updated_at || null,
   }));
 }
 
@@ -350,7 +384,14 @@ async function fetchLeverSingle(slug: string, companyHint?: string): Promise<Scr
   const list = await res.json();
   if (!Array.isArray(list)) return [];
   const company = companyHint || slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return list.slice(0, 30).map((j: any) => ({
+  const prioritized = [...list]
+    .sort(
+      (a: any, b: any) =>
+        scoreBoardPostingPriority(b.text || '', b.categories?.location || '') -
+        scoreBoardPostingPriority(a.text || '', a.categories?.location || '')
+    )
+    .slice(0, 40);
+  return prioritized.map((j: any) => ({
     id: `lever_${slug}_${j.id}`,
     title: String(j.text || '').trim(),
     company,
@@ -359,6 +400,7 @@ async function fetchLeverSingle(slug: string, companyHint?: string): Promise<Scr
     description: decodeAndStripHtml(j.descriptionPlain || j.description || '').slice(0, 12000),
     url: String(j.hostedUrl || `https://jobs.lever.co/${slug}/${j.id}`),
     source: `${company} Careers`,
+    postedAt: j.createdAt ? new Date(j.createdAt).toISOString() : null,
   }));
 }
 
@@ -371,7 +413,14 @@ async function fetchAshbySingle(slug: string, companyHint?: string): Promise<Scr
   const data = await res.json();
   const list = Array.isArray(data?.jobs) ? data.jobs : [];
   const company = companyHint || slug.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return list.slice(0, 30).map((j: any) => ({
+  const prioritized = [...list]
+    .sort(
+      (a: any, b: any) =>
+        scoreBoardPostingPriority(b.title || '', b.location || '') -
+        scoreBoardPostingPriority(a.title || '', a.location || '')
+    )
+    .slice(0, 40);
+  return prioritized.map((j: any) => ({
     id: `ashby_${slug}_${j.id}`,
     title: String(j.title || '').trim(),
     company,
@@ -380,6 +429,7 @@ async function fetchAshbySingle(slug: string, companyHint?: string): Promise<Scr
     description: decodeAndStripHtml(j.descriptionPlain || j.descriptionHtml || '').slice(0, 12000),
     url: String(j.jobUrl || j.applyUrl || `https://jobs.ashbyhq.com/${slug}/${j.id}`),
     source: `${company} Careers`,
+    postedAt: j.publishedAt || j.publishedDate || null,
   }));
 }
 
@@ -431,6 +481,247 @@ async function extractSitemapJobPostings(
   }
 }
 
+async function runDirectAtsAdapter(
+  adapterType: CareerAdapterType,
+  cfg: Record<string, unknown>,
+  company: string,
+  resolvedUrl: string
+): Promise<{
+  jobs: ScrapedCareerJob[];
+  detectedAdapter: CareerAdapterType;
+  detectedConfig: Record<string, unknown>;
+  resolvedUrl: string;
+} | null> {
+  if (adapterType === 'greenhouse' && cfg.slug) {
+    const jobs = await fetchGreenhouseSingle(String(cfg.slug), company, Boolean(cfg.eu));
+    return { jobs, detectedAdapter: 'greenhouse', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'lever' && cfg.slug) {
+    const jobs = await fetchLeverSingle(String(cfg.slug), company);
+    return { jobs, detectedAdapter: 'lever', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'ashby' && cfg.slug) {
+    const jobs = await fetchAshbySingle(String(cfg.slug), company);
+    return { jobs, detectedAdapter: 'ashby', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'workable' && cfg.slug) {
+    const res = await fetchWorkableBoards([String(cfg.slug)]);
+    return { jobs: res.jobs, detectedAdapter: 'workable', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'smartrecruiters' && cfg.slug) {
+    const res = await fetchSmartRecruitersBoards([String(cfg.slug)]);
+    return { jobs: res.jobs, detectedAdapter: 'smartrecruiters', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'recruitee' && cfg.slug) {
+    const res = await fetchRecruiteeBoards([String(cfg.slug)]);
+    return { jobs: res.jobs, detectedAdapter: 'recruitee', detectedConfig: cfg, resolvedUrl };
+  }
+  if (adapterType === 'workday' && cfg.tenant && cfg.site) {
+    const res = await fetchWorkdayBoards([
+      {
+        tenant: String(cfg.tenant),
+        host: String(cfg.host || 'wd5'),
+        site: String(cfg.site),
+        company,
+      },
+    ]);
+    return { jobs: res.jobs, detectedAdapter: 'workday', detectedConfig: cfg, resolvedUrl };
+  }
+  return null;
+}
+
+async function fetchCareerJsonFeeds(
+  html: string,
+  baseUrl: string,
+  company: string
+): Promise<ScrapedCareerJob[]> {
+  const candidates = new Set<string>();
+  for (const m of html.matchAll(/["']((?:https?:\/\/[^"']+|\/[^"']+)?(?:careers[-_]?jobs|open[-_]?positions|jobs)\.json(?:\?[^"']*)?)["']/gi)) {
+    try {
+      candidates.add(new URL(m[1], baseUrl).toString());
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  for (const jsonUrl of Array.from(candidates).slice(0, 2)) {
+    const res = await safePublicFetch(jsonUrl, {
+      headers: { Accept: 'application/json', 'User-Agent': 'KaisifOS-CareerCrawler/2.0' },
+      timeoutMs: 5500,
+    });
+    if (!res.ok || !res.text) continue;
+    try {
+      const data = JSON.parse(res.text);
+      const list = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.jobs)
+        ? data.jobs
+        : Array.isArray(data?.data)
+        ? data.data
+        : [];
+      if (list.length === 0) continue;
+      const mapped = list
+        .filter((item: any) => item?.title || item?.jobTitle || item?.text)
+        .slice(0, 40)
+        .map((item: any) => {
+          const title = String(item.title || item.jobTitle || item.text).trim();
+          const urlRaw = item.absolute_url || item.applyUrl || item.url || item.hostedUrl || baseUrl;
+          let applyUrl = baseUrl;
+          try {
+            applyUrl = new URL(String(urlRaw), baseUrl).toString();
+          } catch {
+            applyUrl = baseUrl;
+          }
+          const loc = String(
+            item.location?.name || item.location || item.locationsText || item.city || 'Not specified'
+          ).trim();
+          return {
+            id: `feed_${makeSourceId(company, `${applyUrl}::${title}`)}`,
+            title,
+            company,
+            location: loc,
+            salary: String(item.salary || 'Not listed'),
+            description: decodeAndStripHtml(
+              String(item.description || item.content || `${title} at ${company} (${loc}).`)
+            ).slice(0, 12000),
+            url: applyUrl,
+            source: `${company} Careers`,
+            postedAt: item.postedAt || item.first_published || null,
+          };
+        });
+      if (mapped.length > 0) return mapped;
+    } catch {
+      // Try next JSON URL
+    }
+  }
+  return [];
+}
+
+async function extractFromCareerHtml(
+  fetchedHtml: string,
+  resolvedUrl: string,
+  company: string
+): Promise<{
+  jobs: ScrapedCareerJob[];
+  detectedAdapter: CareerAdapterType;
+  detectedConfig: Record<string, unknown>;
+} | null> {
+  // 1. Embedded ATS boards (highest signal + full descriptions)
+  const embedded = detectEmbeddedAtsBoards(fetchedHtml);
+  const directChecks: Array<[CareerAdapterType, Record<string, unknown>]> = [];
+  if (embedded.greenhouse[0]) directChecks.push(['greenhouse', { slug: embedded.greenhouse[0] }]);
+  if (embedded.lever[0]) directChecks.push(['lever', { slug: embedded.lever[0] }]);
+  if (embedded.ashby[0]) directChecks.push(['ashby', { slug: embedded.ashby[0] }]);
+  if (embedded.workday[0]) {
+    const wd = embedded.workday[0];
+    directChecks.push(['workday', { tenant: wd.tenant, host: wd.host || 'wd5', site: wd.site }]);
+  }
+  if (embedded.workable[0]) directChecks.push(['workable', { slug: embedded.workable[0] }]);
+  if (embedded.smartrecruiters[0]) directChecks.push(['smartrecruiters', { slug: embedded.smartrecruiters[0] }]);
+  if (embedded.recruitee[0]) directChecks.push(['recruitee', { slug: embedded.recruitee[0] }]);
+
+  for (const [adapterType, cfg] of directChecks) {
+    try {
+      const res = await runDirectAtsAdapter(adapterType, cfg, company, resolvedUrl);
+      if (res && res.jobs.length > 0) {
+        return { jobs: res.jobs, detectedAdapter: res.detectedAdapter, detectedConfig: res.detectedConfig };
+      }
+    } catch {
+      // Continue trying fallback extractors
+    }
+  }
+
+  // 2. Schema.org JobPosting JSON-LD
+  const ldJobs = extractJsonLdJobPostings(fetchedHtml, resolvedUrl, company);
+  if (ldJobs.length > 0) {
+    return { jobs: ldJobs, detectedAdapter: 'json_ld', detectedConfig: {} };
+  }
+
+  // 3. Inline career JSON feeds (e.g., Postman careers-jobs.json)
+  const feedJobs = await fetchCareerJsonFeeds(fetchedHtml, resolvedUrl, company);
+  if (feedJobs.length > 0) {
+    return { jobs: feedJobs, detectedAdapter: 'career_page', detectedConfig: {} };
+  }
+
+  // 4. Next.js / SPA embedded JSON
+  const nextJobs = extractNextDataJobPostings(fetchedHtml, resolvedUrl, company);
+  if (nextJobs.length > 0) {
+    return { jobs: nextJobs, detectedAdapter: 'career_page', detectedConfig: {} };
+  }
+
+  // 5. India Enterprise Portals (Keka Hire embed JSON API + Darwinbox/Keka HTML)
+  const kekaApiJobs = await fetchKekaEmbedApiJobs(fetchedHtml, resolvedUrl, company);
+  if (kekaApiJobs.length > 0) {
+    return { jobs: kekaApiJobs, detectedAdapter: 'keka_darwinbox', detectedConfig: {} };
+  }
+
+  const kdJobs = extractKekaOrDarwinboxJobs(fetchedHtml, resolvedUrl, company);
+  if (kdJobs.length > 0) {
+    return { jobs: kdJobs, detectedAdapter: 'keka_darwinbox', detectedConfig: {} };
+  }
+
+  // 6. Semantic HTML career anchors
+  const anchorJobs = extractCareerPageAnchors(fetchedHtml, resolvedUrl, company);
+  if (anchorJobs.length > 0) {
+    return { jobs: anchorJobs, detectedAdapter: 'career_page', detectedConfig: {} };
+  }
+
+  return null;
+}
+
+function discoverCtaPortalLinks(html: string, baseUrl: string): string[] {
+  const scored = new Map<string, number>();
+  let baseOrigin = '';
+  let normalizedBase = '';
+  try {
+    const parsedBase = new URL(baseUrl);
+    baseOrigin = parsedBase.origin;
+    normalizedBase = parsedBase.toString().replace(/\/$/, '').toLowerCase();
+  } catch {
+    return [];
+  }
+
+  for (const match of html.matchAll(/<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = (match[1] || '').trim();
+    const label = decodeAndStripHtml(match[2] || '').replace(/\s+/g, ' ').trim();
+    if (!href) continue;
+
+    let absUrl = '';
+    try {
+      const u = new URL(href, baseUrl);
+      if (!/^https?:$/i.test(u.protocol)) continue;
+      absUrl = u.toString();
+    } catch {
+      continue;
+    }
+
+    if (absUrl.replace(/\/$/, '').toLowerCase() === normalizedBase) continue;
+    const direct = detectDirectAtsFromUrl(absUrl);
+    let score = 0;
+    if (direct && direct.adapter_type !== 'keka_darwinbox') score += 100;
+    else if (direct?.adapter_type === 'keka_darwinbox' || /\.keka\.com|\.darwinbox\.in/i.test(absUrl)) score += 90;
+
+    if (
+      /^(?:view|see|explore|browse|search)\s+(?:all\s+)?(?:open\s+)?(?:roles|jobs|positions|openings)|open\s+(?:roles|positions|jobs)|all\s+openings|join\s+(?:our\s+)?team/i.test(
+        label
+      )
+    ) {
+      score += 75;
+    } else if (/open[-_]?positions|\/all[-_]?jobs|\/jobs\/?$|\/careers\/open/i.test(absUrl)) {
+      score += 65;
+    }
+
+    if (absUrl.startsWith(baseOrigin) && score > 0) score += 10;
+    if (score >= 65) {
+      scored.set(absUrl, Math.max(scored.get(absUrl) || 0, score));
+    }
+  }
+
+  return Array.from(scored.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([url]) => url);
+}
+
 export async function extractJobsFromCareerSource(
   source: Pick<CareerSourceRecord, 'company_name' | 'career_url' | 'adapter_type' | 'adapter_config'>
 ): Promise<{
@@ -454,43 +745,14 @@ export async function extractJobsFromCareerSource(
         }
       : detectDirectAtsFromUrl(check.url.toString());
 
-  if (directMatch) {
-    const cfg = directMatch.adapter_config || {};
-    if (directMatch.adapter_type === 'greenhouse' && cfg.slug) {
-      const jobs = await fetchGreenhouseSingle(String(cfg.slug), company);
-      return { jobs, detectedAdapter: 'greenhouse', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'lever' && cfg.slug) {
-      const jobs = await fetchLeverSingle(String(cfg.slug), company);
-      return { jobs, detectedAdapter: 'lever', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'ashby' && cfg.slug) {
-      const jobs = await fetchAshbySingle(String(cfg.slug), company);
-      return { jobs, detectedAdapter: 'ashby', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'workable' && cfg.slug) {
-      const res = await fetchWorkableBoards([String(cfg.slug)]);
-      return { jobs: res.jobs, detectedAdapter: 'workable', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'smartrecruiters' && cfg.slug) {
-      const res = await fetchSmartRecruitersBoards([String(cfg.slug)]);
-      return { jobs: res.jobs, detectedAdapter: 'smartrecruiters', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'recruitee' && cfg.slug) {
-      const res = await fetchRecruiteeBoards([String(cfg.slug)]);
-      return { jobs: res.jobs, detectedAdapter: 'recruitee', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
-    if (directMatch.adapter_type === 'workday' && cfg.tenant && cfg.site) {
-      const res = await fetchWorkdayBoards([
-        {
-          tenant: String(cfg.tenant),
-          host: String(cfg.host || 'wd5'),
-          site: String(cfg.site),
-          company,
-        },
-      ]);
-      return { jobs: res.jobs, detectedAdapter: 'workday', detectedConfig: cfg, resolvedUrl: rawUrl };
-    }
+  if (directMatch && directMatch.adapter_type !== 'keka_darwinbox') {
+    const directRes = await runDirectAtsAdapter(
+      directMatch.adapter_type,
+      directMatch.adapter_config || {},
+      company,
+      rawUrl
+    );
+    if (directRes) return directRes;
   }
 
   // If user pasted a root homepage (e.g. https://company.com), try common career paths cleanly
@@ -519,7 +781,7 @@ export async function extractJobsFromCareerSource(
     if (fetched.ok && fetched.text) {
       fetchedHtml = fetched.text;
       resolvedUrl = fetched.finalUrl;
-      if (candidateUrl !== check.url.toString() || /career|job|opening|position|greenhouse|lever|ashby|workday/i.test(fetchedHtml)) {
+      if (candidateUrl !== check.url.toString() || /career|job|opening|position|greenhouse|lever|ashby|workday|keka/i.test(fetchedHtml)) {
         break;
       }
     } else {
@@ -531,87 +793,46 @@ export async function extractJobsFromCareerSource(
     throw new Error(lastFetchError || 'Unable to load career page');
   }
 
-  // 1. Check for embedded ATS boards first (highest signal + full descriptions)
-  const embedded = detectEmbeddedAtsBoards(fetchedHtml);
-  if (embedded.greenhouse.length > 0) {
-    const slug = embedded.greenhouse[0];
-    const jobs = await fetchGreenhouseSingle(slug, company).catch(() => []);
-    if (jobs.length > 0) {
-      return { jobs, detectedAdapter: 'greenhouse', detectedConfig: { slug }, resolvedUrl };
-    }
+  const directExtracted = await extractFromCareerHtml(fetchedHtml, resolvedUrl, company);
+  if (directExtracted) {
+    return { ...directExtracted, resolvedUrl };
   }
-  if (embedded.lever.length > 0) {
-    const slug = embedded.lever[0];
-    const jobs = await fetchLeverSingle(slug, company).catch(() => []);
-    if (jobs.length > 0) {
-      return { jobs, detectedAdapter: 'lever', detectedConfig: { slug }, resolvedUrl };
+
+  // 7. Depth-1 CTA & ATS portal hop ("View Open Roles" -> hr.keka.com/careers, /open-positions, etc.)
+  const ctaLinks = discoverCtaPortalLinks(fetchedHtml, resolvedUrl);
+  for (const ctaUrl of ctaLinks) {
+    const ctaDirect = detectDirectAtsFromUrl(ctaUrl);
+    if (ctaDirect && ctaDirect.adapter_type !== 'keka_darwinbox') {
+      try {
+        const res = await runDirectAtsAdapter(ctaDirect.adapter_type, ctaDirect.adapter_config, company, ctaUrl);
+        if (res && res.jobs.length > 0) return res;
+      } catch {
+        // Fall through to HTML/Keka extraction on CTA page
+      }
     }
-  }
-  if (embedded.ashby.length > 0) {
-    const slug = embedded.ashby[0];
-    const jobs = await fetchAshbySingle(slug, company).catch(() => []);
-    if (jobs.length > 0) {
-      return { jobs, detectedAdapter: 'ashby', detectedConfig: { slug }, resolvedUrl };
-    }
-  }
-  if (embedded.workday.length > 0) {
-    const wd = embedded.workday[0];
-    const wdRes = await fetchWorkdayBoards([wd], { maxBoards: 1 });
-    if (wdRes.jobs.length > 0) {
-      return {
-        jobs: wdRes.jobs,
-        detectedAdapter: 'workday',
-        detectedConfig: { tenant: wd.tenant, host: wd.host || 'wd5', site: wd.site },
-        resolvedUrl,
-      };
-    }
-  }
-  if (embedded.workable.length > 0) {
-    const slug = embedded.workable[0];
-    const wkRes = await fetchWorkableBoards([slug]);
-    if (wkRes.jobs.length > 0) {
-      return { jobs: wkRes.jobs, detectedAdapter: 'workable', detectedConfig: { slug }, resolvedUrl };
-    }
-  }
-  if (embedded.recruitee.length > 0) {
-    const slug = embedded.recruitee[0];
-    const rcRes = await fetchRecruiteeBoards([slug]);
-    if (rcRes.jobs.length > 0) {
-      return { jobs: rcRes.jobs, detectedAdapter: 'recruitee', detectedConfig: { slug }, resolvedUrl };
+    const ctaFetched = await safePublicFetch(ctaUrl, {
+      headers: {
+        'User-Agent': 'KaisifOS-CareerCrawler/2.0',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      timeoutMs: 6000,
+      maxRedirects: 3,
+    });
+    if (ctaFetched.ok && ctaFetched.text) {
+      const hopExtracted = await extractFromCareerHtml(ctaFetched.text, ctaFetched.finalUrl, company);
+      if (hopExtracted && hopExtracted.jobs.length > 0) {
+        return { ...hopExtracted, resolvedUrl: ctaFetched.finalUrl };
+      }
     }
   }
 
-  // 2. Schema.org JobPosting JSON-LD
-  const ldJobs = extractJsonLdJobPostings(fetchedHtml, resolvedUrl, company);
-  if (ldJobs.length > 0) {
-    return { jobs: ldJobs, detectedAdapter: 'json_ld', detectedConfig: {}, resolvedUrl };
-  }
-
-  // 3. Next.js / SPA embedded JSON
-  const nextJobs = extractNextDataJobPostings(fetchedHtml, resolvedUrl, company);
-  if (nextJobs.length > 0) {
-    return { jobs: nextJobs, detectedAdapter: 'career_page', detectedConfig: {}, resolvedUrl };
-  }
-
-  // 4. India Enterprise Portals (Keka / Darwinbox)
-  const kdJobs = extractKekaOrDarwinboxJobs(fetchedHtml, resolvedUrl, company);
-  if (kdJobs.length > 0) {
-    return { jobs: kdJobs, detectedAdapter: 'keka_darwinbox', detectedConfig: {}, resolvedUrl };
-  }
-
-  // 5. Semantic HTML career anchors
-  const anchorJobs = extractCareerPageAnchors(fetchedHtml, resolvedUrl, company);
-  if (anchorJobs.length > 0) {
-    return { jobs: anchorJobs, detectedAdapter: 'career_page', detectedConfig: {}, resolvedUrl };
-  }
-
-  // 6. XML Sitemap job URL discovery
+  // 8. XML Sitemap job URL discovery
   const sitemapJobs = await extractSitemapJobPostings(resolvedUrl, company);
   if (sitemapJobs.length > 0) {
     return { jobs: sitemapJobs, detectedAdapter: 'sitemap', detectedConfig: {}, resolvedUrl };
   }
 
-  return { jobs: [], detectedAdapter: 'career_page', detectedConfig: {}, resolvedUrl };
+  return { jobs: [], detectedAdapter: directMatch?.adapter_type || 'career_page', detectedConfig: {}, resolvedUrl };
 }
 
 export async function probeCareerSourceUrl(

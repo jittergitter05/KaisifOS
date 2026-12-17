@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import crypto from 'crypto';
-import { isAuthorizedRequest, isSameOriginRequest } from '@/lib/auth';
-import { getCandidateProfileAsync } from '@/lib/profile';
+import {
+  isAuthorizedRequest,
+  isSameOriginRequest,
+  LOCKED_COOKIE_NAME,
+  readAuthTokenFromCookies,
+} from '@/lib/auth';
+import { getCandidateProfileAsync, saveCandidateProfileAsync, sanitizeProofMetrics } from '@/lib/profile';
 import {
   getNeonPipelineJobs,
   isNeonPostgresConfigured,
@@ -14,6 +19,7 @@ import {
   extractTextFromPdfBufferAsync,
   fetchGoogleDriveResume,
   isReadableResumeText,
+  normalizeExtractedResumeText,
   ResumeInputError,
 } from '@/lib/resume-parser';
 import {
@@ -47,8 +53,8 @@ function cleanLabel(raw: unknown, fallback: string): string {
 
 async function isAuthenticated(): Promise<boolean> {
   const cookieStore = cookies();
-  const authCookie = cookieStore.get('kaisifos_auth')?.value;
-  const lockedCookie = cookieStore.get('kaisifos_locked')?.value;
+  const authCookie = readAuthTokenFromCookies(cookieStore);
+  const lockedCookie = cookieStore.get(LOCKED_COOKIE_NAME)?.value;
   return isAuthorizedRequest(authCookie, lockedCookie);
 }
 
@@ -163,9 +169,10 @@ export async function POST(req: NextRequest) {
       }
 
       sourceChannel = 'pdf_upload';
-      rawText = actualPdf
+      const extractedRaw = actualPdf
         ? await extractTextFromPdfBufferAsync(buffer)
         : buffer.toString('utf8').slice(0, 100000);
+      rawText = normalizeExtractedResumeText(extractedRaw);
 
       const defaultFileLabel = (file.name || 'Uploaded Resume')
         .replace(/\.(pdf|txt)$/i, '')

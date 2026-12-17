@@ -1,30 +1,29 @@
 {
-  "name": "Shaik Kaisif Basha",
+  "name": "Candidate Name",
   "system_name": "KaisifOS",
-  "email": "shaikkaisifbasha04@gmail.com",
-  "portfolio": "https://portjitterglitter.vercel.app/",
+  "email": "",
+  "portfolio": "",
   "target_roles": [
     "Associate Product Manager",
     "Product Marketing Manager",
     "Growth Manager",
     "Founder's Associate",
     "Product Analyst",
-    "Digital Content Lead",
     "Growth Marketing Analyst",
     "Marketing Operations Analyst"
   ],
   "target_cities": [
     "Hyderabad"
   ],
-  "open_to_relocation": true,
+  "open_to_relocation": false,
+  "geo_scope": "target_cities_and_india_remote",
   "enable_internshala": false,
   "enable_third_party_feeds": false,
   "relocation_preference": {
     "willing": false,
     "requirements": [
-      "Hyderabad on-site/hybrid OR explicitly India-accessible / worldwide remote with zero US-only residency or sponsorship barriers",
-      "Fresher / Entry-Level (0–1 years experience)",
-      "Minimum ₹8 LPA India or $30k USD equivalent abroad"
+      "Target city on-site/hybrid OR explicitly India-accessible / remote",
+      "Fresher / Entry-Level (0–1 years experience)"
     ],
     "preferred_regions": [
       "Hyderabad",
@@ -38,37 +37,24 @@
   },
   "experience_level": "Fresher / Entry Level",
   "experience_years": 0,
-  "key_metrics": [
-    "Nothing"
-  ],
+  "key_metrics": [],
   "skills": [
     "GTM Strategy",
     "Product Marketing",
     "SEO",
     "Growth Marketing",
-    "Python EDA",
-    "GA4",
-    "Google Search Console",
-    "Notion",
-    "AI Workflow Automation",
-    "Cloudflare Workers",
-    "Full-Stack Prototyping"
+    "SQL",
+    "GA4"
   ],
   "min_salary_lpa": 8,
   "min_salary_usd_annual": 30000,
   "languages": [
-    "English (fluent)",
-    "Telugu (native)",
-    "Hindi (conversational)"
+    "English (fluent)"
   ],
-  "resume_synthesizer_url": "https://portjitterglitter.vercel.app/resume",
+  "resume_synthesizer_url": "",
   "ats_companies": {
     "greenhouse": [
-      "razorpay",
-      "postman",
-      "browserstack",
-      "chargebee",
-      "phonepe",
+      "razorpaysoftwareprivatelimited",
       "groww",
       "stripe",
       "vercel",
@@ -78,20 +64,19 @@
     "lever": [
       "zepto",
       "cred",
-      "meesho",
-      "keka",
-      "mistral"
+      "meesho"
     ],
     "ashby": [
       "linear",
       "posthog",
       "supabase",
-      "langchain"
+      "langchain",
+      "raycast",
+      "mistral"
     ],
-    "workable": [
-      "raycast"
-    ],
+    "workable": [],
     "smartrecruiters": [
+      "PhonePe",
       "Visa",
       "PublicisSapient",
       "BoschGroup"
@@ -123,14 +108,27 @@
         "site": "external_experienced",
         "host": "wd5",
         "company": "Adobe"
+      },
+      {
+        "tenant": "postman",
+        "site": "careers",
+        "host": "wd108",
+        "company": "Postman"
+      },
+      {
+        "tenant": "browserstack",
+        "site": "External",
+        "host": "wd3",
+        "company": "BrowserStack"
       }
     ]
   },
   "career_urls": [
-    "https://www.postman.com/company/careers/",
-    "https://razorpay.com/jobs/",
+    "https://postman.wd108.myworkdayjobs.com/careers",
+    "https://job-boards.greenhouse.io/razorpaysoftwareprivatelimited",
     "https://www.darwinbox.com/careers",
-    "https://www.keka.com/careers",
+    "https://hr.keka.com/careers",
+    "https://careers.swiggy.com/",
     "https://linear.app/careers",
     "https://posthog.com/careers"
   ]

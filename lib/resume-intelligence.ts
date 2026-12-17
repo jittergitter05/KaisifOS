@@ -1,6 +1,9 @@
 import { callOpenRouterFreeJson } from './openrouter-free.js';
 import { extractJdClauses } from './jd-extractor.js';
-import type { ParsedResumeParameters } from './resume-parser';
+import {
+  normalizeExtractedResumeText,
+  type ParsedResumeParameters,
+} from './resume-parser';
 import type { StoredJobRecord } from './sheets';
 import { sanitizeHttpUrl } from './utils';
 
@@ -266,8 +269,20 @@ const SKILL_CATALOG: SkillDefinition[] = [
   {
     name: 'Figma',
     category: 'Design',
-    aliases: ['figma', 'wireframing', 'wireframes', 'prototyping', 'design system'],
-    placementTip: 'Reference wireframes, flows, or clickable prototypes tested before engineering build.',
+    aliases: ['figma', 'figma design', 'figma prototype'],
+    placementTip: 'Reference wireframes, flows, or clickable prototypes tested in Figma.',
+  },
+  {
+    name: 'Wireframing & Prototyping',
+    category: 'Design',
+    aliases: ['wireframing', 'wireframes', 'prototyping', 'rapid prototyping', 'mockups', 'design system'],
+    placementTip: 'Detail interactive flows or low-fi mockups tested with users before engineering.',
+  },
+  {
+    name: 'Canva / Creative Design',
+    category: 'Design',
+    aliases: ['canva', 'photoshop', 'illustrator', 'premiere', 'adobe xd', 'creative design'],
+    placementTip: 'Mention launch creatives, decks, or social assets designed cleanly in Canva/Adobe.',
   },
   {
     name: 'Notion / Documentation',
@@ -704,7 +719,7 @@ export async function analyzeResumeIntelligence(options: {
   skipLlm?: boolean;
   totalBudgetMs?: number;
 }): Promise<ResumeIntelligenceReport> {
-  const rawText = String(options.rawText || '').trim();
+  const rawText = normalizeExtractedResumeText(String(options.rawText || '')).trim();
   const parsed = options.parsed;
   const trackedJobs = Array.isArray(options.trackedJobs) ? options.trackedJobs : [];
 
@@ -894,7 +909,9 @@ export async function analyzeResumeIntelligence(options: {
       };
     })
     .sort((a, b) => b.rolesAnalyzed - a.rolesAnalyzed || b.readinessScore - a.readinessScore)
-    .slice(0, 10);
+    .slice(0, 20);
+
+  const totalCompaniesCount = companyMap.size;
 
   // Market Skill Coverage %
   const topMarketSkills = Array.from(skillDemandMap.entries())
@@ -1258,8 +1275,8 @@ Return ONLY valid JSON:
     engineUsed,
     accuracyBasis:
       activeJobs.length > 0
-        ? `Cross-verified verbatim resume evidence against ${activeJobs.length} tracked jobs across ${companyReadiness.length} companies + 100-pt ATS & role rubric`
-        : 'Cross-verified verbatim resume evidence against 33-skill taxonomy, 9 role blueprints & 100-pt ATS rubric',
+        ? `Cross-verified verbatim resume evidence against ${activeJobs.length} active tracked jobs across ${totalCompaniesCount} companies (${companyReadiness.length} with JD skill requirements shown) + 100-pt ATS & role rubric`
+        : 'Cross-verified verbatim resume evidence against 35-skill taxonomy, 9 role blueprints & 100-pt ATS rubric',
     overallScore,
     atsScore,
     quantifiedImpactPct,
@@ -1283,7 +1300,7 @@ Return ONLY valid JSON:
     })),
     interviewRedFlags: finalRedFlags,
     trackedJobsBenchmarked: activeJobs.length,
-    trackedCompaniesBenchmarked: companyReadiness.length,
+    trackedCompaniesBenchmarked: totalCompaniesCount,
   };
 }
 

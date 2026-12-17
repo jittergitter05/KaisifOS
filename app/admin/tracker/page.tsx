@@ -1,5 +1,5 @@
 'use client';
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import {
   Plus,
   RefreshCw,
@@ -17,23 +17,29 @@ import {
   AlertTriangle,
   CheckCircle2,
   Archive,
+  ArrowUpDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import JobAuditDrawer, { AuditableJob } from '@/components/JobAuditDrawer';
 import OperationProgress from '@/components/OperationProgress';
 import { safeExternalUrl } from '@/lib/utils';
 import { evaluateListingFreshness, type ListingFreshnessResult } from '@/lib/eligibility';
+import { computePipelineStats } from '@/lib/stats';
+import { computeJobFreshnessAndCadence } from '@/lib/outreach-engine';
 
 type WorkspaceTab = 'review' | 'pipeline' | 'followups';
+type SortField = 'score' | 'stage' | 'date';
 
-const PIPELINE_STAGES = ['SHORTLISTED', 'APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER', 'REJECTED'];
-
-function daysSince(isoOrDate?: string | null): number {
-  if (!isoOrDate) return 0;
-  const ts = Date.parse(isoOrDate);
-  if (!Number.isFinite(ts)) return 0;
-  return Math.max(0, Math.floor((Date.now() - ts) / (24 * 60 * 60 * 1000)));
-}
+const PIPELINE_STAGES = [
+  'SHORTLISTED',
+  'OUTREACH_DRAFTED',
+  'APPLIED',
+  'REPLIED',
+  'INTERVIEW',
+  'OFFER',
+  'GHOSTED',
+  'REJECTED',
+];
 
 function stageTone(stage: string): string {
   switch (stage) {
@@ -45,8 +51,12 @@ function stageTone(stage: string): string {
       return 'text-emerald-600 dark:text-emerald-400 font-medium';
     case 'APPLIED':
       return 'text-sky-600 dark:text-sky-400 font-medium';
+    case 'OUTREACH_DRAFTED':
+      return 'text-violet-600 dark:text-violet-400 font-medium';
     case 'SHORTLISTED':
       return 'text-indigo-600 dark:text-indigo-400 font-medium';
+    case 'GHOSTED':
+      return 'text-amber-600 dark:text-amber-400';
     case 'REJECTED':
       return 'text-slate-400 dark:text-slate-500';
     default:
@@ -56,6 +66,7 @@ function stageTone(stage: string): string {
 
 export default function JobsWorkspacePage() {
   const [jobs, setJobs] = useState<AuditableJob[]>([]);
+  const [preferredCities, setPreferredCities] = useState<string[]>(['Hyderabad', 'India']);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,9 +75,15 @@ export default function JobsWorkspacePage() {
   const [showInsights, setShowInsights] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [stageFilter, setStageFilter] = useState<string>('ALL');
+  const [stageFilter, setStageFilter] = useState<string>('PIPELINE');
+  const [scoreFilter, setScoreFilter] = useState<'ALL' | '85+' | '70+'>('ALL');
+  const [sortField, setSortField] = useState<SortField>('score');
+  const [sortDir, setSortDir] = useState<'desc' | 'asc'>('desc');
   const [hideStale, setHideStale] = useState<boolean>(false);
   const [archivingStale, setArchivingStale] = useState<boolean>(false);
+  const [retryingPending, setRetryingPending] = useState<boolean>(false);
+  const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
+  const [savingDateKey, setSavingDateKey] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [activeJob, setActiveJob] = useState<AuditableJob | null>(null);
 
@@ -75,6 +92,7 @@ export default function JobsWorkspacePage() {
   const [scanBanner, setScanBanner] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Add Job modal state
+  const addDialogRef = useRef<HTMLDialogElement | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addMode, setAddMode] = useState<'url' | 'email'>('url');
   const [addTitle, setAddTitle] = useState('');
@@ -112,6 +130,14 @@ export default function JobsWorkspacePage() {
 
   useEffect(() => {
     fetchJobs();
+    fetch('/api/profile')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => {
+        if (Array.isArray(p?.target_cities) && p.target_cities.length > 0) {
+          setPreferredCities(p.target_cities);
+        }
+      })
+      .catch(() => null);
     if (typeof window !== 'undefined') {
       const tab = new URLSearchParams(window.location.search).get('tab');
       if (tab === 'review' || tab === 'pipeline' || tab === 'followups') {
@@ -171,32 +197,79 @@ export default function JobsWorkspacePage() {
     [allNewJobs, hideStale, getFreshness]
   );
 
-  const followUpJobs = useMemo(
+  const followUpRows = useMemo(
     () =>
-      jobs.filter((j) => {
-        if (j.lastReplySummary && j.status !== 'REJECTED') return true;
-        if (j.status !== 'APPLIED') return false;
-        const refDate = j.lastFollowUpAt || j.appliedAt || j.date;
-        return daysSince(refDate) >= 5;
-      }),
+      jobs
+        .map((j) => ({
+          job: j,
+          cadence: computeJobFreshnessAndCadence({
+            date: j.date,
+            status: j.status,
+            appliedAt: j.appliedAt,
+            lastFollowUpAt: j.lastFollowUpAt,
+            followUpCount: j.followUpCount,
+          }),
+        }))
+        .filter(({ job: j, cadence }) => {
+          if (j.lastReplySummary && j.status !== 'REJECTED') return true;
+          if (j.status !== 'APPLIED' && j.status !== 'OUTREACH_DRAFTED') return false;
+          return cadence.isFollowUpDue || cadence.cadenceStage === 'DATE_UNKNOWN';
+        }),
     [jobs]
   );
+
+  const followUpJobs = useMemo(() => followUpRows.map((r) => r.job), [followUpRows]);
+
+  const toggleSort = (field: SortField) => {
+    if (sortField === field) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(field);
+      setSortDir('desc');
+    }
+  };
 
   const pipelineJobs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return jobs
       .filter((j) => {
-        if (stageFilter !== 'ALL' && j.status !== stageFilter) return false;
-        if (stageFilter === 'ALL' && j.status === 'REJECTED') return false;
+        const st = (j.status || 'NEW').toUpperCase();
+        if (stageFilter === 'PIPELINE') {
+          if (
+            st === 'NEW' ||
+            st === 'REJECTED' ||
+            st === 'GHOSTED' ||
+            st === 'ARCHIVED' ||
+            st === 'WITHDRAWN' ||
+            st === 'IGNORED'
+          ) {
+            return false;
+          }
+        } else if (stageFilter === 'ALL') {
+          if (
+            st === 'REJECTED' ||
+            st === 'GHOSTED' ||
+            st === 'ARCHIVED' ||
+            st === 'WITHDRAWN' ||
+            st === 'IGNORED'
+          ) {
+            return false;
+          }
+        } else if (st !== stageFilter) {
+          return false;
+        }
+
+        if (scoreFilter === '85+' && (j.score || 0) < 85) return false;
+        if (scoreFilter === '70+' && (j.score || 0) < 70) return false;
         if (hideStale && getFreshness(j)?.isStaleOrExpired) return false;
         if (!q) return true;
+        const visibleLocation = (j.jdClauses?.verifiedLocation || j.location || '').toLowerCase();
+        const visibleSalary = (j.jdClauses?.verifiedSalary || j.salary || '').toLowerCase();
         return (
           j.title.toLowerCase().includes(q) ||
           j.company.toLowerCase().includes(q) ||
-          (j.location || '').toLowerCase().includes(q) ||
-          (j.salary || '').toLowerCase().includes(q) ||
-          (j.jdClauses?.verifiedLocation || '').toLowerCase().includes(q) ||
-          (j.jdClauses?.verifiedSalary || '').toLowerCase().includes(q) ||
+          visibleLocation.includes(q) ||
+          visibleSalary.includes(q) ||
           (j.jdClauses?.expectedSkills || []).some((s) => s.toLowerCase().includes(q))
         );
       })
@@ -204,34 +277,63 @@ export default function JobsWorkspacePage() {
         const aStale = getFreshness(a)?.isStaleOrExpired ? 1 : 0;
         const bStale = getFreshness(b)?.isStaleOrExpired ? 1 : 0;
         if (aStale !== bStale) return aStale - bStale;
+        const mul = sortDir === 'asc' ? 1 : -1;
+        if (sortField === 'stage') {
+          const cmp = (a.status || 'NEW').localeCompare(b.status || 'NEW');
+          if (cmp !== 0) return cmp * mul;
+        } else if (sortField === 'date') {
+          const ta = Date.parse(a.appliedAt || a.date || '') || 0;
+          const tb = Date.parse(b.appliedAt || b.date || '') || 0;
+          if (ta !== tb) return (ta - tb) * mul;
+        } else {
+          const cmp = (a.score || 0) - (b.score || 0);
+          if (cmp !== 0) return cmp * mul;
+        }
         return (b.score || 0) - (a.score || 0);
       });
-  }, [jobs, searchQuery, stageFilter, hideStale, getFreshness]);
+  }, [jobs, searchQuery, stageFilter, scoreFilter, sortField, sortDir, hideStale, getFreshness]);
 
-  // Insights stats (only computed cleanly when panel is open or used for counts)
+  // Unified statistics via shared helper (never conflates REJECTED with APPLIED)
   const insightStats = useMemo(() => {
-    const total = jobs.length;
-    const applied = jobs.filter((j) =>
-      ['APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER', 'REJECTED'].includes(j.status)
-    ).length;
-    const replied = jobs.filter((j) => ['REPLIED', 'INTERVIEW', 'OFFER'].includes(j.status)).length;
-    const interviews = jobs.filter((j) => ['INTERVIEW', 'OFFER'].includes(j.status)).length;
-    const strong = jobs.filter((j) => j.score >= 85).length;
-    const good = jobs.filter((j) => j.score >= 70 && j.score < 85).length;
-    const low = jobs.filter((j) => j.score < 70).length;
-    return { total, applied, replied, interviews, strong, good, low };
+    const unified = computePipelineStats(jobs);
+    const active = jobs.filter(
+      (j) =>
+        j.status !== 'REJECTED' &&
+        j.status !== 'GHOSTED' &&
+        j.status !== 'ARCHIVED' &&
+        j.status !== 'WITHDRAWN' &&
+        j.status !== 'IGNORED'
+    );
+    const strong = active.filter((j) => j.score >= 85).length;
+    const good = active.filter((j) => j.score >= 70 && j.score < 85).length;
+    const low = active.filter((j) => j.score < 70).length;
+    return {
+      ...unified,
+      total: unified.activeNonRejected,
+      applied: unified.appliedCount,
+      replied: unified.repliedCount + unified.interviewCount + unified.offerCount,
+      interviews: unified.interviewCount + unified.offerCount,
+      strong,
+      good,
+      low,
+    };
   }, [jobs]);
 
   const updateJobStage = async (job: AuditableJob, newStatus: string) => {
     const key = job.id || job.canonicalKey || String(job.rowId);
     const prevStatus = job.status;
+    const prevAppliedAt = job.appliedAt;
+    const stampedAppliedAt =
+      newStatus === 'APPLIED' && !job.appliedAt ? new Date().toISOString() : job.appliedAt;
     setJobs((prev) =>
       prev.map((j) =>
-        (j.id || j.canonicalKey || String(j.rowId)) === key ? { ...j, status: newStatus } : j
+        (j.id || j.canonicalKey || String(j.rowId)) === key
+          ? { ...j, status: newStatus, appliedAt: stampedAppliedAt }
+          : j
       )
     );
     if (activeJob && (activeJob.id || activeJob.canonicalKey) === (job.id || job.canonicalKey)) {
-      setActiveJob({ ...activeJob, status: newStatus });
+      setActiveJob({ ...activeJob, status: newStatus, appliedAt: stampedAppliedAt });
     }
     try {
       const res = await fetch('/api/sheet-sync', {
@@ -251,17 +353,98 @@ export default function JobsWorkspacePage() {
     } catch (err) {
       setJobs((prev) =>
         prev.map((j) =>
-          (j.id || j.canonicalKey || String(j.rowId)) === key ? { ...j, status: prevStatus } : j
+          (j.id || j.canonicalKey || String(j.rowId)) === key
+            ? { ...j, status: prevStatus, appliedAt: prevAppliedAt }
+            : j
         )
       );
       if (activeJob && (activeJob.id || activeJob.canonicalKey) === (job.id || job.canonicalKey)) {
-        setActiveJob({ ...activeJob, status: prevStatus });
+        setActiveJob({ ...activeJob, status: prevStatus, appliedAt: prevAppliedAt });
       }
       setScanBanner({
         ok: false,
         text: (err as Error).message || 'Could not save stage update. Please retry.',
       });
     }
+  };
+
+  const runRetryPending = async () => {
+    setRetryingPending(true);
+    setScanBanner(null);
+    try {
+      const res = await fetch('/api/scout/live', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'retry_pending' }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        setScanBanner({
+          ok: false,
+          text: data?.error || `AI re-score failed (HTTP ${res.status}).`,
+        });
+      } else {
+        setScanBanner({
+          ok: true,
+          text: `Re-scored ${data.retried_count ?? 0} queued job${(data.retried_count ?? 0) === 1 ? '' : 's'} with OpenRouter free models.`,
+        });
+        await fetchJobs();
+      }
+    } catch {
+      setScanBanner({ ok: false, text: 'Network error while retrying AI evaluations.' });
+    } finally {
+      setRetryingPending(false);
+    }
+  };
+
+  const saveManualAppliedDate = async (job: AuditableJob, isoDate: string) => {
+    if (!isoDate.trim()) return;
+    const key = job.id || job.canonicalKey || String(job.rowId);
+    setSavingDateKey(key);
+    try {
+      const isoStamp = new Date(`${isoDate.trim()}T12:00:00.000Z`).toISOString();
+      const res = await fetch('/api/sheet-sync', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: job.id,
+          canonicalKey: job.canonicalKey,
+          rowId: job.rowId,
+          appliedAt: isoStamp,
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => null);
+        throw new Error(errData?.error || 'Could not save applied date.');
+      }
+      setJobs((prev) =>
+        prev.map((j) =>
+          (j.id || j.canonicalKey || String(j.rowId)) === key ? { ...j, appliedAt: isoStamp } : j
+        )
+      );
+      setScanBanner({ ok: true, text: `Saved applied date for ${job.company}.` });
+    } catch (err) {
+      setScanBanner({ ok: false, text: (err as Error).message || 'Could not save applied date.' });
+    } finally {
+      setSavingDateKey(null);
+    }
+  };
+
+  const openAddDialog = () => {
+    setAddError(null);
+    setAddModalOpen(true);
+    setTimeout(() => {
+      if (addDialogRef.current && !addDialogRef.current.open) {
+        addDialogRef.current.showModal();
+      }
+    }, 0);
+  };
+
+  const closeAddDialog = () => {
+    if (addDialogRef.current?.open) {
+      addDialogRef.current.close();
+    }
+    setAddModalOpen(false);
   };
 
   const runCareerScan = async () => {
@@ -386,7 +569,7 @@ export default function JobsWorkspacePage() {
       if (!res.ok || !data) {
         throw new Error(data?.error || `Could not add job (HTTP ${res.status}).`);
       }
-      setAddModalOpen(false);
+      closeAddDialog();
       setAddTitle('');
       setAddCompany('');
       setAddUrl('');
@@ -444,10 +627,7 @@ export default function JobsWorkspacePage() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => {
-              setAddError(null);
-              setAddModalOpen(true);
-            }}
+            onClick={openAddDialog}
             className="bg-white dark:bg-[#111827] border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-medium h-8 px-3"
           >
             <Plus className="h-3.5 w-3.5 mr-1.5" /> Add Job
@@ -514,11 +694,33 @@ export default function JobsWorkspacePage() {
         ]}
       />
 
+      {insightStats.pendingRetryCount > 0 && (
+        <div className="rounded-lg border border-sky-200 dark:border-sky-800/70 bg-sky-50/80 dark:bg-sky-950/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-sky-900 dark:text-sky-200">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+            <span>
+              <strong>{insightStats.pendingRetryCount}</strong> job
+              {insightStats.pendingRetryCount === 1 ? ' is' : 's are'} queued for deep AI scoring &amp; verified JD enrichment.
+            </span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={runRetryPending}
+            disabled={retryingPending || scanning}
+            className="text-xs h-7 px-2.5 border-sky-300 dark:border-sky-700 bg-white dark:bg-[#111827]"
+          >
+            <RefreshCw className={`h-3 w-3 mr-1.5 ${retryingPending ? 'animate-spin' : ''}`} />
+            {retryingPending ? 'Re-scoring...' : 'Retry AI Scoring Now'}
+          </Button>
+        </div>
+      )}
+
       {/* Optional Collapsed Insights Strip */}
       {showInsights && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-            <div className="text-xs text-slate-500 dark:text-slate-400">Tracked Jobs</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">Active Tracked Jobs</div>
             <div className="text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-1">
               {insightStats.total}
             </div>
@@ -545,11 +747,11 @@ export default function JobsWorkspacePage() {
       )}
 
       {/* 3 Primary Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
+      <div className="scroll-mt-16 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-1">
           {[
             { id: 'review', label: 'To Review', count: toReviewJobs.length },
-            { id: 'pipeline', label: 'Pipeline', count: jobs.filter((j) => j.status !== 'NEW' && j.status !== 'REJECTED').length },
+            { id: 'pipeline', label: 'Pipeline', count: insightStats.activePipeline },
             { id: 'followups', label: 'Follow-Ups', count: followUpJobs.length },
           ].map((tab) => {
             const active = activeTab === tab.id;
@@ -797,16 +999,16 @@ export default function JobsWorkspacePage() {
           {activeTab === 'pipeline' && (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="relative flex-1 min-w-[220px] max-w-md">
+                <search className="relative flex-1 min-w-[220px] max-w-md" aria-label="Search tracked jobs">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
-                    type="text"
+                    type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search role, company, city, salary, or skill..."
                     className="w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
-                </div>
+                </search>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <select
@@ -815,12 +1017,24 @@ export default function JobsWorkspacePage() {
                     onChange={(e) => setStageFilter(e.target.value)}
                     className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
                   >
-                    <option value="ALL">All active stages</option>
+                    <option value="PIPELINE">Active pipeline ({insightStats.activePipeline})</option>
+                    <option value="ALL">All active ({insightStats.total})</option>
                     {['NEW', ...PIPELINE_STAGES].map((st) => (
                       <option key={st} value={st}>
                         {st}
                       </option>
                     ))}
+                  </select>
+
+                  <select
+                    aria-label="Filter by fit score"
+                    value={scoreFilter}
+                    onChange={(e) => setScoreFilter(e.target.value as 'ALL' | '85+' | '70+')}
+                    className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                  >
+                    <option value="ALL">All scores</option>
+                    <option value="85+">85+ Strong fit</option>
+                    <option value="70+">70+ Match</option>
                   </select>
 
                   <button
@@ -849,15 +1063,69 @@ export default function JobsWorkspacePage() {
               </div>
 
               {viewMode === 'table' ? (
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
+                  <table className="w-full text-left border-collapse responsive-table">
                     <thead>
                       <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                        <th className="py-2.5 pl-4 pr-2 w-8"></th>
-                        <th className="py-2.5 px-3 w-16">Score</th>
-                        <th className="py-2.5 px-3">Role &amp; Company</th>
-                        <th className="py-2.5 px-3 w-36">Stage</th>
-                        <th className="py-2.5 px-3 w-36 text-right">Freshness / Date</th>
+                        <th scope="col" className="py-2.5 pl-4 pr-2 w-8"></th>
+                        <th
+                          scope="col"
+                          aria-sort={
+                            sortField === 'score'
+                              ? sortDir === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
+                          className="py-2.5 px-3 w-20"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleSort('score')}
+                            className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            Score <ArrowUpDown className="h-3 w-3" />
+                          </button>
+                        </th>
+                        <th scope="col" className="py-2.5 px-3">Role &amp; Company</th>
+                        <th
+                          scope="col"
+                          aria-sort={
+                            sortField === 'stage'
+                              ? sortDir === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
+                          className="py-2.5 px-3 w-36"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleSort('stage')}
+                            className="inline-flex items-center gap-1 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            Stage <ArrowUpDown className="h-3 w-3" />
+                          </button>
+                        </th>
+                        <th
+                          scope="col"
+                          aria-sort={
+                            sortField === 'date'
+                              ? sortDir === 'asc'
+                                ? 'ascending'
+                                : 'descending'
+                              : 'none'
+                          }
+                          className="py-2.5 px-3 w-36 text-right"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleSort('date')}
+                            className="inline-flex items-center gap-1 ml-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            Freshness / Date <ArrowUpDown className="h-3 w-3" />
+                          </button>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800 text-xs">
@@ -875,11 +1143,11 @@ export default function JobsWorkspacePage() {
                           return (
                             <tr
                               key={key}
-                              className={`hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors ${
+                              className={`perf-row hover:bg-slate-50 dark:hover:bg-slate-800/35 transition-colors ${
                                 isStaleOrExpired ? 'opacity-75' : ''
                               }`}
                             >
-                              <td className="py-3 pl-4 pr-2">
+                              <td data-label="Select" className="py-3 pl-4 pr-2">
                                 <input
                                   type="checkbox"
                                   checked={selectedIds.has(key)}
@@ -888,7 +1156,7 @@ export default function JobsWorkspacePage() {
                                   className="accent-emerald-600 rounded cursor-pointer"
                                 />
                               </td>
-                              <td className="py-3 px-3 font-mono font-bold tabular-nums">
+                              <td data-label="Score" className="py-3 px-3 font-mono font-bold tabular-nums">
                                 <span
                                   className={
                                     isStaleOrExpired
@@ -903,7 +1171,7 @@ export default function JobsWorkspacePage() {
                                   {job.score}
                                 </span>
                               </td>
-                              <td className="py-3 px-3">
+                              <td data-label="Role & Company" className="py-3 px-3">
                                 <button
                                   type="button"
                                   onClick={() => setActiveJob(job)}
@@ -939,7 +1207,7 @@ export default function JobsWorkspacePage() {
                                   )}
                                 </button>
                               </td>
-                              <td className="py-3 px-3">
+                              <td data-label="Stage" className="py-3 px-3">
                                 <select
                                   aria-label={`Stage for ${job.title}`}
                                   value={job.status || 'NEW'}
@@ -955,8 +1223,10 @@ export default function JobsWorkspacePage() {
                                   ))}
                                 </select>
                               </td>
-                              <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                {freshness?.postedDate
+                              <td data-label="Freshness / Date" className="py-3 px-3 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                {job.appliedAt
+                                  ? `Applied ${new Date(job.appliedAt).toISOString().slice(0, 10)}`
+                                  : freshness?.postedDate
                                   ? `Posted ${freshness.postedDate}`
                                   : `Found ${job.date}`}
                               </td>
@@ -1019,42 +1289,85 @@ export default function JobsWorkspacePage() {
           {/* TAB 3: FOLLOW-UPS */}
           {activeTab === 'followups' && (
             <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-              {followUpJobs.length === 0 ? (
+              {followUpRows.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
                   <p className="text-sm font-medium text-slate-900 dark:text-white">
                     No follow-ups due today
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-                    Applications appear here automatically 5 days after you apply, or whenever a
+                    Applications appear here automatically 5 days after your applied date, or whenever a
                     recruiter reply arrives.
                   </p>
                 </div>
               ) : (
                 <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {followUpJobs.map((job) => {
+                  {followUpRows.map(({ job, cadence }) => {
                     const key = job.id || job.canonicalKey || String(job.rowId);
-                    const ageDays = daysSince(job.lastFollowUpAt || job.appliedAt || job.date);
+                    const draftDate =
+                      dateDrafts[key] ??
+                      (job.appliedAt && Number.isFinite(Date.parse(job.appliedAt))
+                        ? new Date(job.appliedAt).toISOString().slice(0, 10)
+                        : '');
                     return (
                       <div
                         key={key}
                         className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors"
                       >
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-1.5">
                           <div className="text-sm font-medium text-slate-900 dark:text-white truncate">
                             {job.title} · {job.company}
                           </div>
-                          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                          <div className="text-xs text-slate-500 dark:text-slate-400">
                             {job.lastReplySummary ? (
                               <span className="text-emerald-600 dark:text-emerald-400 font-medium">
                                 Reply: {job.lastReplySummary}
                               </span>
+                            ) : cadence.cadenceStage === 'DATE_UNKNOWN' ? (
+                              <span className="text-amber-700 dark:text-amber-300 font-medium">
+                                {cadence.nextActionLabel}
+                              </span>
                             ) : (
                               <span>
-                                Applied <span className="font-mono tabular-nums">{ageDays}d</span> ago ·{' '}
-                                {job.followUpCount || 0} follow-ups sent
+                                {cadence.nextActionLabel} ·{' '}
+                                <span className="font-mono tabular-nums">
+                                  {job.followUpCount || 0}/2
+                                </span>{' '}
+                                follow-ups sent
                               </span>
                             )}
                           </div>
+
+                          {cadence.cadenceStage === 'DATE_UNKNOWN' && (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                              <input
+                                type="date"
+                                aria-label={`Applied date for ${job.title}`}
+                                value={draftDate}
+                                onChange={(e) =>
+                                  setDateDrafts((prev) => ({ ...prev, [key]: e.target.value }))
+                                }
+                                className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => saveManualAppliedDate(job, draftDate)}
+                                disabled={!draftDate || savingDateKey === key}
+                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F17] hover:border-emerald-500 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                              >
+                                {savingDateKey === key ? 'Saving...' : 'Save Date'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  saveManualAppliedDate(job, new Date().toISOString().slice(0, 10))
+                                }
+                                disabled={savingDateKey === key}
+                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F17] hover:border-emerald-500 text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
+                              >
+                                Set Today
+                              </button>
+                            </div>
+                          )}
                         </div>
 
                         <button
@@ -1074,23 +1387,23 @@ export default function JobsWorkspacePage() {
         </>
       )}
 
-      {/* Unified Add Job Modal */}
-      {addModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/65 backdrop-blur-xs"
-          onClick={() => setAddModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+      {/* Unified Native Add Job Dialog */}
+      <dialog
+        ref={addDialogRef}
+        aria-labelledby="add-job-dialog-title"
+        onClose={() => setAddModalOpen(false)}
+        className="w-full max-w-lg m-auto p-0 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-left"
+      >
+        {addModalOpen && (
+          <div>
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-              <h2 className="text-sm font-display font-bold text-slate-900 dark:text-white">
+              <h2 id="add-job-dialog-title" className="text-sm font-display font-bold text-slate-900 dark:text-white">
                 Add Job to Workspace
               </h2>
               <button
                 type="button"
-                onClick={() => setAddModalOpen(false)}
+                onClick={closeAddDialog}
+                aria-label="Close modal"
                 className="text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <X className="h-4 w-4" />
@@ -1266,7 +1579,7 @@ export default function JobsWorkspacePage() {
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setAddModalOpen(false)}
+                  onClick={closeAddDialog}
                   disabled={addingJob}
                   className="text-xs"
                 >
@@ -1288,12 +1601,13 @@ export default function JobsWorkspacePage() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </dialog>
 
       {/* 3-Tab Job Drawer */}
       <JobAuditDrawer
         job={activeJob}
+        preferredCities={preferredCities}
         onClose={() => setActiveJob(null)}
         onStatusChange={(nextStatus) => {
           if (activeJob) updateJobStage(activeJob, nextStatus);
@@ -1313,6 +1627,7 @@ export default function JobsWorkspacePage() {
             ...activeJob,
             dm: patch.dm ?? activeJob.dm,
             emailDraft: patch.emailDraft ?? activeJob.emailDraft,
+            appliedAt: patch.appliedAt !== undefined ? patch.appliedAt : activeJob.appliedAt,
             followUpCount: patch.markFollowUpSent
               ? (activeJob.followUpCount || 0) + 1
               : activeJob.followUpCount,

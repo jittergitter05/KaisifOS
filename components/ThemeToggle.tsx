@@ -2,23 +2,58 @@
 import React, { useEffect, useState } from 'react';
 import { Sun, Moon } from 'lucide-react';
 
+export function applyThemeChoice(next: 'dark' | 'light') {
+  try {
+    localStorage.setItem('career_os_theme', next);
+  } catch {
+    // ignore storage failures
+  }
+  const root = document.documentElement;
+  root.classList.remove('dark', 'light');
+  root.classList.add(next);
+  root.style.colorScheme = next;
+  window.dispatchEvent(new CustomEvent('kaisifos-theme-change', { detail: next }));
+}
+
 export default function ThemeToggle() {
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
-    const saved = localStorage.getItem('career_os_theme') as 'dark' | 'light' | null;
-    const initial = saved === 'light' ? 'light' : 'dark';
-    setTheme(initial);
-    document.documentElement.classList.remove('dark', 'light');
-    document.documentElement.classList.add(initial);
+    const syncFromDomOrStorage = () => {
+      let resolved: 'dark' | 'light' = 'dark';
+      try {
+        const saved = localStorage.getItem('career_os_theme');
+        if (saved === 'light' || saved === 'dark') {
+          resolved = saved;
+        } else if (document.documentElement.classList.contains('light')) {
+          resolved = 'light';
+        }
+      } catch {
+        resolved = document.documentElement.classList.contains('light') ? 'light' : 'dark';
+      }
+      setTheme(resolved);
+      document.documentElement.classList.remove('dark', 'light');
+      document.documentElement.classList.add(resolved);
+      document.documentElement.style.colorScheme = resolved;
+    };
+
+    syncFromDomOrStorage();
+    const onThemeEvent = (e: Event) => {
+      const next = (e as CustomEvent<'dark' | 'light'>).detail;
+      if (next === 'light' || next === 'dark') setTheme(next);
+    };
+    window.addEventListener('kaisifos-theme-change', onThemeEvent);
+    window.addEventListener('storage', syncFromDomOrStorage);
+    return () => {
+      window.removeEventListener('kaisifos-theme-change', onThemeEvent);
+      window.removeEventListener('storage', syncFromDomOrStorage);
+    };
   }, []);
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     setTheme(next);
-    localStorage.setItem('career_os_theme', next);
-    document.documentElement.classList.remove('dark', 'light');
-    document.documentElement.classList.add(next);
+    applyThemeChoice(next);
   };
 
   return (

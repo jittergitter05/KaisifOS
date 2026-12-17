@@ -22,6 +22,10 @@ import {
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
 import { evaluateListingFreshness } from '@/lib/eligibility';
 import type { JdClauses } from '@/lib/jd-extractor.js';
+import {
+  buildPeopleSearchLinks,
+  computeJobFreshnessAndCadence,
+} from '@/lib/outreach-engine';
 import OperationProgress from '@/components/OperationProgress';
 
 export interface AuditableJob {
@@ -53,6 +57,8 @@ export interface AuditableJob {
   descriptionSnippet?: string;
   subscores?: Record<string, unknown>;
   jdClauses?: JdClauses;
+  applyKit?: ApplyKitPayload;
+  metricsVersion?: string;
 }
 
 interface ApplyKitPayload {
@@ -75,7 +81,17 @@ interface ApplyKitPayload {
   engine_used?: string;
 }
 
-const STAGES = ['NEW', 'SHORTLISTED', 'APPLIED', 'REPLIED', 'INTERVIEW', 'OFFER', 'REJECTED'];
+const STAGES = [
+  'NEW',
+  'SHORTLISTED',
+  'OUTREACH_DRAFTED',
+  'APPLIED',
+  'REPLIED',
+  'INTERVIEW',
+  'OFFER',
+  'GHOSTED',
+  'REJECTED',
+];
 
 function parseReasons(reasonsStr: string): string[] {
   if (!reasonsStr) return [];
@@ -83,12 +99,6 @@ function parseReasons(reasonsStr: string): string[] {
     .split('|')
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function buildLinkedInSearchUrl(company: string, roleKeyword: string): string {
-  const cleanCompany = company.replace(/["']/g, '').trim();
-  const q = `"${cleanCompany}" ${roleKeyword}`;
-  return `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(q)}`;
 }
 
 function buildApplyKitMarkdown(job: AuditableJob, kit: ApplyKitPayload): string {
@@ -120,18 +130,21 @@ function buildApplyKitMarkdown(job: AuditableJob, kit: ApplyKitPayload): string 
 
 export default function JobAuditDrawer({
   job,
+  preferredCities,
   onClose,
   onStatusChange,
   onFieldsSaved,
   onJobUpdated,
 }: {
   job: AuditableJob | null;
+  preferredCities?: string[];
   onClose: () => void;
   onStatusChange?: (status: string) => void;
   onFieldsSaved?: (patch: {
     dm?: string;
     emailDraft?: string;
     resumeAngle?: string;
+    appliedAt?: string | null;
     markFollowUpSent?: boolean;
   }) => void;
   onJobUpdated?: (patch: Partial<AuditableJob>) => void;
@@ -150,6 +163,7 @@ export default function JobAuditDrawer({
 
   const [dmDraft, setDmDraft] = useState('');
   const [emailDraft, setEmailDraft] = useState('');
+  const [appliedDateDraft, setAppliedDateDraft] = useState('');
   const [savingOutreach, setSavingOutreach] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -158,12 +172,17 @@ export default function JobAuditDrawer({
     if (!job) return;
     setActiveTab('overview');
     setShowBreakdown(false);
-    setApplyKit(null);
+    setApplyKit(job.applyKit ?? null);
     setKitError(null);
     setReverifyNotice(null);
     setShowManualJdInput(false);
     setManualJdText('');
     setDmDraft(job.dm || '');
+    setAppliedDateDraft(
+      job.appliedAt && Number.isFinite(Date.parse(job.appliedAt))
+        ? new Date(job.appliedAt).toISOString().slice(0, 10)
+        : ''
+    );
     setEmailDraft(
       job.emailDraft ||
         `Subject: ${job.title} @ ${job.company}\n\nHi ${job.company} team,\n\nI just applied for the ${job.title} opening and wanted to share a quick note on why my background aligns closely.\n\n${job.resumeAngle ? `Highlight: ${job.resumeAngle}\n\n` : ''}Best regards`
@@ -216,6 +235,8 @@ export default function JobAuditDrawer({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          id: job.id,
+          canonicalKey: job.canonicalKey,
           title: job.title,
           company: job.company,
           location: job.jdClauses?.verifiedLocation || job.location || '',
@@ -230,9 +251,19 @@ export default function JobAuditDrawer({
         setKitError(data?.error || `Could not build Apply Kit (HTTP ${res.status}).`);
         return;
       }
-      setApplyKit(data as ApplyKitPayload);
-      if (data.cold_email_body) {
-        setEmailDraft(`Subject: ${data.cold_email_subject || job.title}\n\n${data.cold_email_body}`);
+      const kitPayload = data as ApplyKitPayload;
+      setApplyKit(kitPayload);
+      const nextEmail = data.cold_email_body
+        ? `Subject: ${data.cold_email_subject || job.title}\n\n${data.cold_email_body}`
+        : undefined;
+      if (nextEmail) {
+        setEmailDraft(nextEmail);
+      }
+      if (onJobUpdated) {
+        onJobUpdated({
+          applyKit: kitPayload,
+          ...(nextEmail ? { emailDraft: nextEmail } : {}),
+        });
       }
     } catch {
       setKitError('Network error while generating Apply Kit.');
@@ -348,10 +379,16 @@ export default function JobAuditDrawer({
     document.body.appendChild(frame);
   };
 
-  const saveOutreach = async (markFollowUpSent = false) => {
+  const saveOutreach = async (markFollowUpSent = false, appliedDateOverride?: string | null) => {
     if (!job) return;
     setSavingOutreach(true);
     setSavedNotice(null);
+    const nextAppliedIso =
+      appliedDateOverride !== undefined
+        ? appliedDateOverride
+        : appliedDateDraft.trim()
+        ? new Date(`${appliedDateDraft.trim()}T12:00:00.000Z`).toISOString()
+        : undefined;
     try {
       const res = await fetch('/api/sheet-sync', {
         method: 'PATCH',
@@ -362,6 +399,7 @@ export default function JobAuditDrawer({
           rowId: job.rowId,
           dm: dmDraft,
           emailDraft,
+          appliedAt: nextAppliedIso,
           markFollowUpSent,
         }),
       });
@@ -370,9 +408,20 @@ export default function JobAuditDrawer({
         setSavedNotice(err?.error || 'Could not save changes.');
         return;
       }
-      setSavedNotice(markFollowUpSent ? 'Follow-up marked sent.' : 'Drafts saved.');
+      setSavedNotice(
+        markFollowUpSent
+          ? 'Follow-up marked sent.'
+          : appliedDateOverride
+          ? 'Applied date saved.'
+          : 'Drafts saved.'
+      );
       if (onFieldsSaved) {
-        onFieldsSaved({ dm: dmDraft, emailDraft, markFollowUpSent });
+        onFieldsSaved({
+          dm: dmDraft,
+          emailDraft,
+          appliedAt: nextAppliedIso ?? job.appliedAt,
+          markFollowUpSent,
+        });
       }
     } catch {
       setSavedNotice('Network error while saving.');
@@ -804,16 +853,13 @@ export default function JobAuditDrawer({
                       Who to message at {job.company}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        { label: 'Hiring Manager', query: 'Head OR Director OR Manager Product Growth' },
-                        { label: 'Recruiter', query: 'Recruiter OR Talent Acquisition' },
-                        { label: 'Team Peer', query: job.title.split(' ').slice(0, 3).join(' ') },
-                      ].map((person) => (
+                      {buildPeopleSearchLinks(job, preferredCities).map((person) => (
                         <a
-                          key={person.label}
-                          href={buildLinkedInSearchUrl(job.company, person.query)}
+                          key={person.role}
+                          href={person.url}
                           target="_blank"
                           rel="noopener noreferrer"
+                          title={person.personaHint}
                           className="px-3 py-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between transition-colors"
                         >
                           <span>{person.label}</span>
@@ -1132,45 +1178,104 @@ export default function JobAuditDrawer({
                     />
                   </section>
 
-                  <section className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-slate-900 dark:text-white">
-                        Follow-Up Nudge
-                      </span>
-                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                        Sent: {job.followUpCount || 0}×
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                      {applyKit?.followup_day5 || defaultFollowUp}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(applyKit?.followup_day5 || defaultFollowUp, 'followup')
-                        }
-                        className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {copiedKey === 'followup' ? (
-                          <>
-                            <Check className="h-3 w-3 text-emerald-500" /> Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="h-3 w-3" /> Copy Nudge
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => saveOutreach(true)}
-                        disabled={savingOutreach}
-                        className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                      >
-                        <Send className="h-3 w-3" /> Mark Follow-Up Sent
-                      </button>
-                    </div>
+                  <section className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-3">
+                    {(() => {
+                      const cadence = computeJobFreshnessAndCadence({
+                        date: job.date,
+                        status: job.status,
+                        appliedAt: appliedDateDraft
+                          ? new Date(`${appliedDateDraft}T12:00:00.000Z`).toISOString()
+                          : job.appliedAt,
+                        lastFollowUpAt: job.lastFollowUpAt,
+                        followUpCount: job.followUpCount,
+                      });
+                      const nudgeText =
+                        (job.followUpCount || 0) >= 1 && applyKit?.followup_day10
+                          ? applyKit.followup_day10
+                          : applyKit?.followup_day5 || defaultFollowUp;
+                      return (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                              Follow-Up Cadence
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                              Sent: {job.followUpCount || 0}/2
+                            </span>
+                          </div>
+
+                          {(job.status === 'APPLIED' || job.status === 'OUTREACH_DRAFTED') && (
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <label
+                                htmlFor="drawer-applied-date"
+                                className="text-[11px] text-slate-500 dark:text-slate-400"
+                              >
+                                Applied date:
+                              </label>
+                              <input
+                                id="drawer-applied-date"
+                                type="date"
+                                value={appliedDateDraft}
+                                onChange={(e) => setAppliedDateDraft(e.target.value)}
+                                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const isoDate = new Date().toISOString().slice(0, 10);
+                                  setAppliedDateDraft(isoDate);
+                                  saveOutreach(false, new Date(`${isoDate}T12:00:00.000Z`).toISOString());
+                                }}
+                                disabled={savingOutreach}
+                                className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                              >
+                                Set Today
+                              </button>
+                            </div>
+                          )}
+
+                          <div
+                            className={`text-[11px] ${
+                              cadence.cadenceStage === 'DATE_UNKNOWN'
+                                ? 'text-amber-700 dark:text-amber-300 font-medium'
+                                : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                          >
+                            {cadence.nextActionLabel}
+                          </div>
+
+                          <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                            {nudgeText}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(nudgeText, 'followup')}
+                              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              {copiedKey === 'followup' ? (
+                                <>
+                                  <Check className="h-3 w-3 text-emerald-500" /> Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" /> Copy Nudge
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => saveOutreach(true)}
+                              disabled={savingOutreach || (job.followUpCount || 0) >= 2}
+                              className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Send className="h-3 w-3" />{' '}
+                              {(job.followUpCount || 0) >= 2 ? 'Max 2 Bumps Reached' : 'Mark Follow-Up Sent'}
+                            </button>
+                          </div>
+                        </>
+                      );
+                    })()}
                   </section>
 
                   <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">

@@ -55,6 +55,8 @@ interface SystemAuditPayload {
   stats: {
     total_tracked: number;
     applications_sent: number;
+    pending_retry_count?: number;
+    missing_applied_date_count?: number;
   };
   envChecks: Array<{
     name: string;
@@ -73,6 +75,7 @@ export default function SettingsPage() {
   const [importingFile, setImportingFile] = useState(false);
   const [importContext, setImportContext] = useState('');
   const [togglingThirdParty, setTogglingThirdParty] = useState(false);
+  const [maintBusy, setMaintBusy] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ ok: boolean; text: string } | null>(null);
   const [devOpen, setDevOpen] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -225,6 +228,81 @@ export default function SettingsPage() {
       setBanner({ ok: false, text: (e as Error).message });
     } finally {
       setTogglingThirdParty(false);
+    }
+  };
+
+  const runWorkspaceCleanup = async (archiveIneligibleNew = true) => {
+    setMaintBusy('cleanup');
+    setBanner(null);
+    try {
+      const res = await fetch('/api/sheet-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'cleanup_workspace', archiveIneligibleNew }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || 'Could not clean Neon workspace data.');
+      }
+      setBanner({
+        ok: true,
+        text: `Workspace cleaned: ${data.dedupMerged ?? 0} duplicates merged, ${data.archivedIneligible ?? 0} out-of-scope roles archived, ${data.scrubbedDrafts ?? 0} placeholder drafts scrubbed, ${data.migratedSources ?? 0} career URLs upgraded.`,
+      });
+      await fetchAudit(false);
+    } catch (e) {
+      setBanner({ ok: false, text: (e as Error).message });
+    } finally {
+      setMaintBusy(null);
+    }
+  };
+
+  const runRegenerateStaleDrafts = async () => {
+    setMaintBusy('regen');
+    setBanner(null);
+    try {
+      const res = await fetch('/api/sheet-sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'regenerate_stale_drafts' }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || 'Could not regenerate stale drafts.');
+      }
+      setBanner({
+        ok: true,
+        text: `Regenerated ${data.updatedCount ?? 0} stale or placeholder job drafts using your current resume proof metrics.`,
+      });
+      await fetchAudit(false);
+    } catch (e) {
+      setBanner({ ok: false, text: (e as Error).message });
+    } finally {
+      setMaintBusy(null);
+    }
+  };
+
+  const runRetryPendingAi = async () => {
+    setMaintBusy('retry');
+    setBanner(null);
+    try {
+      const res = await fetch('/api/scout/live', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'retry_pending' }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) {
+        throw new Error(data?.error || 'Could not re-score queued jobs.');
+      }
+      setBanner({
+        ok: true,
+        text: `Re-scored ${data.retried_count ?? 0} queued jobs using the OpenRouter free model pool.`,
+      });
+      await fetchAudit(false);
+    } catch (e) {
+      setBanner({ ok: false, text: (e as Error).message });
+    } finally {
+      setMaintBusy(null);
     }
   };
 
@@ -415,11 +493,53 @@ export default function SettingsPage() {
               <strong className="font-mono tabular-nums">{audit.stats.total_tracked}</strong>{' '}
               tracked jobs and{' '}
               <strong className="font-mono tabular-nums">{audit.stats.applications_sent}</strong>{' '}
-              applications. Transfer older searches from Google Sheets or an exported CSV anytime.
+              applications. Clean legacy rows, scrub placeholder drafts, or retry queued AI scores below.
             </p>
+            {(audit.stats.pending_retry_count || 0) > 0 && (
+              <div className="text-[11px] text-sky-700 dark:text-sky-300">
+                <strong className="font-mono tabular-nums">{audit.stats.pending_retry_count}</strong>{' '}
+                jobs queued for AI re-scoring.
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              onClick={() => runWorkspaceCleanup(true)}
+              disabled={maintBusy !== null}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+            >
+              {maintBusy === 'cleanup' ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> Cleaning...
+                </>
+              ) : (
+                'Clean & Normalize Workspace'
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={runRegenerateStaleDrafts}
+              disabled={maintBusy !== null}
+              className="text-xs h-8"
+            >
+              {maintBusy === 'regen' ? 'Regenerating...' : 'Regenerate Stale Drafts'}
+            </Button>
+            {(audit.stats.pending_retry_count || 0) > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={runRetryPendingAi}
+                disabled={maintBusy !== null}
+                className="text-xs h-8"
+              >
+                {maintBusy === 'retry'
+                  ? 'Retrying AI...'
+                  : `Retry AI Queue (${audit.stats.pending_retry_count})`}
+              </Button>
+            )}
             {audit.canMigrateFromSheets && (
               <Button
                 type="button"

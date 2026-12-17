@@ -579,3 +579,27 @@ export function parseLooseJSON<T = Record<string, unknown>>(rawText: string): T 
     return null;
   }
 }
+
+/**
+ * Strips unresolved LLM template placeholders ([Hiring Manager Name], [Your Name], "Nothing", etc.)
+ * and collapses stray duplicate punctuation (`..`) into clean prose.
+ */
+export function stripTemplatePlaceholders(raw: string | null | undefined, fallbackName = ''): string {
+  const cleaned = String(raw || '')
+    .replace(/\[\s*(?:Hiring\s+Manager(?:'s)?|Recruiter(?:'s)?|Recipient(?:'s)?)(?:\s+Name)?\s*\]/gi, 'there')
+    .replace(/\[\s*(?:Your|Candidate|Applicant)(?:'s)?\s+Name\s*\]/gi, fallbackName || '')
+    .replace(/\[\s*(?:Company|Team)(?:'s)?\s+Name\s*\]/gi, 'your team')
+    .replace(/\[(?:Insert[^\]]+|TBD|N\/A)\]/gi, '')
+    .replace(/\b(?:backed by|with|delivering|drove)\s+Nothing\b\.?/gi, '')
+    .replace(/•\s*Nothing\s*\n?/gi, '')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+\./g, '.')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return cleaned;
+}
+
+export function trimTrailingPeriod(raw: string | null | undefined): string {
+  return String(raw || '').trim().replace(/\.+$/, '');
+}

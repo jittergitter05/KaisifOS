@@ -1,0 +1,506 @@
+import fs from 'fs';
+import path from 'path';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  FORK_PROFILE_TEMPLATES,
+  normalizeCandidateProfile,
+  resolveCandidateGeoScope,
+  sanitizeProofMetrics,
+} from '../lib/profile';
+import {
+  stripTemplatePlaceholders,
+  trimTrailingPeriod,
+} from '../lib/utils';
+import { deterministicEvaluateJob } from '../lib/llm';
+import { buildDeterministicTailorPack } from '../lib/tailor-engine';
+import { buildDeterministicRolePrepPack } from '../lib/prep-engine';
+import {
+  computeJobFreshnessAndCadence,
+  generateFollowUpDraft,
+} from '../lib/outreach-engine';
+import {
+  deterministicParseResumeText,
+  isReadableResumeText,
+  normalizeExtractedResumeText,
+} from '../lib/resume-parser';
+import { analyzeResumeIntelligence } from '../lib/resume-intelligence';
+import { extractJdClauses } from '../lib/jd-extractor';
+import { evaluateHardEligibility, normalizeApplyUrl } from '../lib/eligibility';
+import {
+  detectEmbeddedAtsBoards,
+  extractSingleJobFromUrl,
+  fetchKekaEmbedApiJobs,
+  scoreBoardPostingPriority,
+} from '../lib/career-scraper';
+import { computePipelineStats } from '../lib/stats';
+
+describe('E2E Audit Regression Suite', () => {
+  it('sanitizes proof metrics and eliminates "Nothing", placeholders, and double periods across all draft engines', () => {
+    const dirty = [
+      'Nothing',
+      'nothing',
+      'N/A',
+      'Verified profile proof',
+      'Quantified 0-to-1 product shipping across full-stack & growth',
+      'Scaled organic clicks by 425% in 90 days.',
+      '  scaled organic clicks by 425% in 90 days.  ',
+    ];
+    expect(sanitizeProofMetrics(dirty)).toEqual([
+      'Scaled organic clicks by 425% in 90 days.',
+    ]);
+
+    const cleanProfile = normalizeCandidateProfile(
+      {
+        ...FORK_PROFILE_TEMPLATES.pm_growth,
+        key_metrics: ['Nothing'],
+      },
+      FORK_PROFILE_TEMPLATES.pm_growth
+    );
+    expect(cleanProfile.key_metrics).toEqual([]);
+
+    const stripped = stripTemplatePlaceholders(
+      'Hi [Hiring Manager Name], backed by Nothing.. Sincerely, [Your Name] at [Company Name]..',
+      'Shaik'
+    );
+    expect(stripped).not.toMatch(/\[Hiring Manager/i);
+    expect(stripped).not.toMatch(/\[Your Name/i);
+    expect(stripped).not.toMatch(/\[Company Name/i);
+    expect(stripped).not.toContain('Nothing');
+    expect(stripped).not.toContain('..');
+    expect(trimTrailingPeriod('Grew activation 28%..')).toBe('Grew activation 28%');
+
+    const emptyMetricProfile = {
+      ...FORK_PROFILE_TEMPLATES.pm_growth,
+      name: 'Test Candidate',
+      portfolio: 'https://portfolio.example.com/',
+      key_metrics: [],
+      skills: ['SQL', 'GA4', 'Product Analytics'],
+    };
+    const sampleJob = {
+      title: 'Associate Product Manager',
+      company: 'AcmePay',
+      location: 'Hyderabad, India',
+      description: 'Looking for Associate Product Manager with SQL, GA4, product analytics experience in Hyderabad.',
+    };
+
+    const evalRes = deterministicEvaluateJob(sampleJob, emptyMetricProfile);
+    const tailor = buildDeterministicTailorPack(sampleJob, emptyMetricProfile);
+    const prep = buildDeterministicRolePrepPack(sampleJob, emptyMetricProfile);
+    const followUp = generateFollowUpDraft(sampleJob, emptyMetricProfile, 1);
+
+    const combinedText = JSON.stringify({ evalRes, tailor, prep, followUp });
+    expect(combinedText).not.toMatch(/\bNothing\b/);
+    expect(combinedText).not.toContain('Verified profile proof');
+    expect(combinedText).not.toContain('..');
+    expect(combinedText).not.toMatch(/\[Hiring Manager/i);
+
+    const punctuatedProfile = {
+      ...emptyMetricProfile,
+      key_metrics: ['Increased activation by 32% across 10k users.'],
+    };
+    const prepWithPeriod = buildDeterministicRolePrepPack(sampleJob, punctuatedProfile);
+    expect(JSON.stringify(prepWithPeriod)).not.toContain('..');
+  });
+
+  it('normalizes letter-spaced PDF text + ligatures and keeps Figma distinct from Wireframing & reports true company count', async () => {
+    const garbled = [
+      'S H A I K   K A I S I F   B A S H A',
+      'E X P E R I E N C E',
+      'Built ﬁrst ﬂight growth workﬂow increasing funnel retention by 48% across 12,000 MAUs.',
+      'SKILLS: Figma, Wireframing, SQL, GA4',
+    ].join('\n');
+
+    const normalized = normalizeExtractedResumeText(garbled);
+    expect(normalized).toContain('SHAIK');
+    expect(normalized).toContain('KAISIF');
+    expect(normalized).toContain('first flight growth workflow');
+    expect(normalized).not.toContain('\uFB01');
+    expect(normalized).not.toContain('\uFB02');
+    expect(isReadableResumeText(normalized)).toBe(true);
+
+    // Sparse pure single-character garbage with few real words still fails readability
+    const pureNoise = 'a b c d e f g h i j k l m n o p q r s t u v w x y z';
+    expect(isReadableResumeText(pureNoise)).toBe(false);
+
+    const parsed = deterministicParseResumeText(normalized, FORK_PROFILE_TEMPLATES.pm_growth);
+    expect(parsed.parsed.skills).toContain('Figma');
+
+    // Report true count of distinct companies across all active tracked jobs (not capped at 10)
+    const manyJobs = Array.from({ length: 16 }, (_, idx) => ({
+      id: `job-${idx + 1}`,
+      date: '2026-12-10',
+      title: 'Associate Product Manager',
+      company: `Company-${idx + 1}`,
+      score: 85,
+      reasons: 'SQL | Product Analytics',
+      gap: '',
+      url: `https://careers.company${idx + 1}.com/jobs/${idx + 1}`,
+      dm: '',
+      resumeAngle: '',
+      status: 'NEW',
+      descriptionSnippet: 'SQL, GA4, Figma, Wireframing, Experimentation',
+    }));
+
+    const intel = await analyzeResumeIntelligence({
+      rawText: [
+        'Candidate Name | candidate@example.com | https://github.com/candidate',
+        'EXPERIENCE',
+        'Product Analyst at Alpha (2024 - 2025)',
+        'Scaled activation by 35% across 15,000 users using SQL and GA4.',
+        'PROJECTS',
+        'Designed onboarding flow in Figma and shipped A/B tests.',
+        'SKILLS: Figma, SQL, GA4, Product Analytics',
+        'EDUCATION: B.Tech Computer Science',
+      ].join('\n'),
+      parsed: {
+        ...FORK_PROFILE_TEMPLATES.pm_growth,
+        skills: ['Figma', 'SQL', 'GA4', 'Product Analytics'],
+        key_metrics: ['Scaled activation by 35% across 15,000 users'],
+      },
+      trackedJobs: manyJobs,
+      skipLlm: true,
+    });
+    expect(intel.trackedCompaniesBenchmarked).toBe(16);
+    expect(intel.trackedJobsBenchmarked).toBe(16);
+  });
+
+  it('parses prefix-less INR monthly stipends and enforces dynamic CandidateGeoScope without hardcoding', () => {
+    const stipendJd = extractJdClauses(
+      {
+        title: 'Product Intern',
+        location: 'Hyderabad',
+        description: '6-month internship with 15,000/month stipend for APM track.',
+      },
+      FORK_PROFILE_TEMPLATES.pm_growth
+    );
+    expect(stipendJd.verifiedSalary).toMatch(/15,000|mo|1\.8/i);
+    // 1.8 LPA < pm_growth default floor 8 LPA -> accurately 'no', while >= lower internship floor -> 'yes'
+    expect(stipendJd.meetsSalaryFloor).toBe('no');
+
+    const highStipendJd = extractJdClauses(
+      {
+        title: 'APM Intern',
+        location: 'Hyderabad',
+        description: 'Monthly stipend of 70,000/month stipend.',
+      },
+      FORK_PROFILE_TEMPLATES.pm_growth
+    );
+    expect(highStipendJd.meetsSalaryFloor).toBe('yes');
+
+    const hydAndIndiaRemote = {
+      ...FORK_PROFILE_TEMPLATES.pm_growth,
+      target_cities: ['Pune'],
+      open_to_relocation: false,
+      geo_scope: 'target_cities_and_india_remote',
+      relocation_preference: {
+        willing: false,
+        requirements: [],
+        preferred_regions: ['Pune', 'India Remote'],
+        avoid: [],
+      },
+    };
+    expect(resolveCandidateGeoScope(hydAndIndiaRemote)).toBe('target_cities_and_india_remote');
+
+    // Matches candidate's chosen preferred city (Pune), rejects unpreferred onsite hub (Bengaluru) & fake remote
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'Pune, India',
+          description: 'Associate Product Manager onsite in Pune.',
+        },
+        hydAndIndiaRemote
+      ).eligible
+    ).toBe(true);
+
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'Bengaluru, India',
+          description: 'In-office role based in Bengaluru, 5 days onsite.',
+        },
+        hydAndIndiaRemote
+      ).eligible
+    ).toBe(false);
+
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Product Manager',
+          location: 'Remote',
+          description: 'Remote - United States only. US work authorization required.',
+        },
+        hydAndIndiaRemote
+      ).eligible
+    ).toBe(false);
+
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'Remote (India)',
+          description: 'Full-time remote across India.',
+        },
+        hydAndIndiaRemote
+      ).eligible
+    ).toBe(true);
+
+    // relocate_india allows Bengaluru onsite while still blocking foreign hubs (London, UK)
+    const relocateIndiaProfile = {
+      ...hydAndIndiaRemote,
+      open_to_relocation: true,
+      geo_scope: 'relocate_india',
+      relocation_preference: {
+        willing: true,
+        requirements: [],
+        preferred_regions: ['India', 'Bengaluru', 'Pune', 'India Remote'],
+        avoid: [],
+      },
+    };
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'Bengaluru, India',
+          description: 'Onsite Associate Product Manager in Bengaluru.',
+        },
+        relocateIndiaProfile
+      ).eligible
+    ).toBe(true);
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'London, UK',
+          description: 'Onsite Associate Product Manager in London.',
+        },
+        relocateIndiaProfile
+      ).eligible
+    ).toBe(false);
+
+    // Closed postings are blocked as expired
+    expect(
+      evaluateHardEligibility(
+        {
+          title: 'Associate Product Manager',
+          location: 'Pune, India',
+          description: 'This position is closed for applications.',
+        },
+        hydAndIndiaRemote
+      ).eligible
+    ).toBe(false);
+
+    // URL canonicalization merges Greenhouse host variants & strips tracking query params
+    expect(
+      normalizeApplyUrl('https://job-boards.greenhouse.io/razorpay/jobs/9912?utm_source=linkedin&gh_src=abc/')
+    ).toBe('https://boards.greenhouse.io/razorpay/jobs/9912');
+  });
+
+  it('detects EU/embed Greenhouse + Ashby + Keka API jobs and reports 403/404 explicitly', async () => {
+    const detected = detectEmbeddedAtsBoards(`
+      <iframe src="https://job-boards.eu.greenhouse.io/mistral?gh_jid=123"></iframe>
+      <script src="https://boards.greenhouse.io/embed/job_board/js?for=groww"></script>
+      <a href="https://app.ashbyhq.com/raycast/jobs">Apply</a>
+    `);
+    expect(detected.greenhouse).toContain('mistral');
+    expect(detected.greenhouse).toContain('groww');
+    expect(detected.ashby).toContain('raycast');
+
+    expect(
+      scoreBoardPostingPriority(
+        'Associate Product Manager',
+        'Pune, India',
+        'Product',
+        ['Pune'],
+        ['Associate Product Manager']
+      )
+    ).toBeGreaterThan(
+      scoreBoardPostingPriority(
+        'Senior Staff Accountant',
+        'Berlin, Germany',
+        'Finance',
+        ['Pune'],
+        ['Associate Product Manager']
+      )
+    );
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockImplementation(async (url) => {
+      const s = String(url);
+      if (s.includes('keka.com/careers/api/embedjobs')) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: 'keka-1',
+                title: 'Associate Product Manager',
+                city: 'Hyderabad',
+                state: 'Telangana',
+                country: 'India',
+                jobUrl: 'https://hr.keka.com/careers/jobdetails/keka-1',
+                description: 'Own product roadmap and metrics.',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      if (s.includes('boards-api.greenhouse.io/v1/boards/deadco/jobs/404')) {
+        return new Response('Not Found', { status: 404 });
+      }
+      if (s.includes('example.com/blocked-job')) {
+        return new Response('Forbidden', { status: 403 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    try {
+      const kekaJobs = await fetchKekaEmbedApiJobs(
+        '<script>fetch("https://hr.keka.com/careers/api/embedjobs/default/active/11111111-2222-3333-4444-555555555555")</script>',
+        'https://hr.keka.com/careers',
+        'Keka'
+      );
+      expect(kekaJobs).toHaveLength(1);
+      expect(kekaJobs[0].title).toBe('Associate Product Manager');
+      expect(kekaJobs[0].company).toBe('Keka');
+
+      const ghClosed = await extractSingleJobFromUrl('https://boards.greenhouse.io/deadco/jobs/404');
+      expect(ghClosed.closed).toBe(true);
+      expect(ghClosed.ok).toBe(false);
+
+      const blockedRes = await extractSingleJobFromUrl('https://example.com/blocked-job');
+      expect(blockedRes.blocked).toBe(true);
+      expect(blockedRes.ok).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('computes unified pipeline stats excluding REJECTED from applied and prevents discovery-date Follow-Up aging', () => {
+    const sample = [
+      { status: 'NEW', needsLlmRetry: true },
+      { status: 'SHORTLISTED', needsLlmRetry: false },
+      { status: 'APPLIED', appliedAt: null, lastFollowUpAt: null },
+      { status: 'APPLIED', appliedAt: '2026-12-10T10:00:00.000Z', lastFollowUpAt: null },
+      { status: 'REPLIED' },
+      { status: 'INTERVIEW' },
+      { status: 'REJECTED' },
+      { status: 'GHOSTED' },
+    ];
+    const stats = computePipelineStats(sample);
+    expect(stats.totalRows).toBe(8);
+    expect(stats.activeNonRejected).toBe(6); // 8 - 1 REJECTED - 1 GHOSTED
+    expect(stats.activePipeline).toBe(5); // excludes NEW (1), REJECTED (1), GHOSTED (1)
+    expect(stats.appliedCount).toBe(2); // strictly APPLIED only (not REJECTED)
+    expect(stats.engagedCount).toBe(4); // 2 APPLIED + 1 REPLIED + 1 INTERVIEW
+    expect(stats.pendingRetryCount).toBe(1);
+    expect(stats.missingAppliedDateCount).toBe(1);
+
+    const legacyAppliedNoDate = computeJobFreshnessAndCadence(
+      {
+        date: '2026-06-20',
+        status: 'APPLIED',
+        appliedAt: null,
+        lastFollowUpAt: null,
+        followUpCount: 0,
+      },
+      Date.parse('2026-12-17T00:00:00.000Z')
+    );
+    expect(legacyAppliedNoDate.cadenceStage).toBe('DATE_UNKNOWN');
+    expect(legacyAppliedNoDate.daysSinceApplied).toBeNull();
+    expect(legacyAppliedNoDate.isFollowUpDue).toBe(false);
+
+    const dueBump1 = computeJobFreshnessAndCadence(
+      {
+        date: '2026-06-20',
+        status: 'APPLIED',
+        appliedAt: '2026-12-10T00:00:00.000Z',
+        followUpCount: 0,
+      },
+      Date.parse('2026-12-17T00:00:00.000Z')
+    );
+    expect(dueBump1.cadenceStage).toBe('DUE_BUMP_1');
+    expect(dueBump1.daysSinceApplied).toBe(7);
+    expect(dueBump1.isFollowUpDue).toBe(true);
+  });
+
+  it('hardens auth (fails closed without creds, enforces token expiry, removes default keys/backdoors) & verifies UI contracts', async () => {
+    const auth = await import('../lib/auth');
+    const prevEnv = {
+      ADMIN_USER: process.env.ADMIN_USER,
+      ADMIN_PASS: process.env.ADMIN_PASS,
+      SESSION_SECRET: process.env.SESSION_SECRET,
+      ALLOW_DEV_OPEN_ACCESS: process.env.ALLOW_DEV_OPEN_ACCESS,
+      NODE_ENV: process.env.NODE_ENV,
+    };
+
+    try {
+      delete process.env.ADMIN_USER;
+      delete process.env.ADMIN_PASS;
+      delete process.env.SESSION_SECRET;
+      delete process.env.ALLOW_DEV_OPEN_ACCESS;
+      process.env.NODE_ENV = 'test';
+
+      // Fails closed when no credentials & ALLOW_DEV_OPEN_ACCESS !== '1'
+      expect(auth.isLocalOpenAccessEnabled()).toBe(false);
+      expect(await auth.isAuthorizedRequest(undefined, undefined)).toBe(false);
+
+      // Configured auth issues expiring v2 tokens and rejects expired tokens
+      process.env.ADMIN_USER = 'kaisif';
+      process.env.ADMIN_PASS = 'VeryStrongPass!2026';
+      const validToken = await auth.signToken('kaisif', 600);
+      expect(validToken.startsWith('v2.')).toBe(true);
+      expect(await auth.verifyToken(validToken)).toBe(true);
+
+      // Manually forge expired timestamp -> fails even before HMAC match
+      const [, iat] = validToken.split('.');
+      const expiredPastToken = `v2.${Number(iat) - 1000}.${Number(iat) - 500}.deadbeef`;
+      expect(await auth.verifyToken(expiredPastToken)).toBe(false);
+
+      // Legacy un-expiring token format fails cleanly
+      expect(await auth.verifyToken('legacy_static_hex_token_without_expiry')).toBe(false);
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+
+    const authSrc = fs.readFileSync(path.join(process.cwd(), 'lib/auth.ts'), 'utf8');
+    const loginSrc = fs.readFileSync(
+      path.join(process.cwd(), 'app/api/auth/login/route.ts'),
+      'utf8'
+    );
+    expect(authSrc).not.toContain('ksf-op-9x7v2q-local');
+    expect(authSrc).not.toContain('DEFAULT_OPERATOR_KEY');
+    expect(loginSrc).not.toContain('DEFAULT_OPERATOR_KEY');
+    expect(loginSrc).not.toContain("'secret'");
+
+    const profileUi = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/profile/page.tsx'),
+      'utf8'
+    );
+    expect(profileUi).toContain('normalizeCareerSource');
+    expect(profileUi).toContain('career_url');
+    expect(profileUi).toContain('company_name');
+    expect(profileUi).toContain('GEO_SCOPE_OPTIONS');
+    expect(profileUi).toContain('Test All Active');
+
+    const trackerUi = fs.readFileSync(
+      path.join(process.cwd(), 'app/admin/tracker/page.tsx'),
+      'utf8'
+    );
+    expect(trackerUi).toContain('computePipelineStats');
+    expect(trackerUi).toContain('computeJobFreshnessAndCadence');
+    expect(trackerUi).toContain('retry_pending');
+    expect(trackerUi).toContain('<dialog');
+
+    const drawerUi = fs.readFileSync(
+      path.join(process.cwd(), 'components/JobAuditDrawer.tsx'),
+      'utf8'
+    );
+    expect(drawerUi).toContain('buildPeopleSearchLinks');
+    expect(drawerUi).toContain('job.applyKit');
+  });
+});

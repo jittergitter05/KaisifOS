@@ -1,10 +1,14 @@
 import { siteConfig } from '../config/site';
 import {
+  type CandidateGeoScope,
   CandidateProfile,
   DEFAULT_ATS_COMPANIES,
   DEFAULT_CAREER_URLS,
   FORK_PROFILE_TEMPLATES,
   parseWorkdayBoardTarget,
+  resolveCandidateGeoScope,
+  sanitizeProofMetrics,
+  VALID_GEO_SCOPES,
   type WorkdayBoardTarget,
 } from './profile-presets';
 import {
@@ -108,6 +112,66 @@ export function normalizeCandidateProfile(
       ? parsed.relocation_preference
       : base.relocation_preference;
 
+  const preferredRegions = cleanOptionalArr(
+    rawReloc?.preferred_regions,
+    base.relocation_preference.preferred_regions
+  );
+  const requirements = cleanOptionalArr(
+    rawReloc?.requirements,
+    base.relocation_preference.requirements
+  );
+  const avoid = cleanOptionalArr(rawReloc?.avoid, base.relocation_preference.avoid);
+
+  const explicitGeoScope =
+    typeof parsed.geo_scope === 'string' && VALID_GEO_SCOPES.has(parsed.geo_scope)
+      ? parsed.geo_scope
+      : undefined;
+  const explicitOpenReloc =
+    typeof parsed.open_to_relocation === 'boolean' ? parsed.open_to_relocation : undefined;
+  const explicitWilling =
+    typeof rawReloc?.willing === 'boolean' ? rawReloc.willing : undefined;
+
+  let geoScope: CandidateGeoScope;
+  let openToRelocation: boolean;
+  let willingToRelocate: boolean;
+
+  if (
+    explicitGeoScope &&
+    (explicitOpenReloc === undefined || explicitGeoScope !== base.geo_scope)
+  ) {
+    geoScope = explicitGeoScope;
+    if (geoScope === 'target_cities_only' || geoScope === 'target_cities_and_india_remote') {
+      openToRelocation = false;
+      willingToRelocate = false;
+    } else {
+      openToRelocation = true;
+      willingToRelocate = true;
+    }
+  } else if (
+    explicitOpenReloc === true &&
+    explicitWilling === false &&
+    preferredRegions.length > 0 &&
+    preferredRegions.every((r) => /hyderabad|india/i.test(r))
+  ) {
+    // Reconcile legacy split-brain profiles where open_to_relocation was true while willing=false & India-remote only
+    geoScope = 'target_cities_and_india_remote';
+    openToRelocation = false;
+    willingToRelocate = false;
+  } else {
+    openToRelocation = explicitOpenReloc ?? base.open_to_relocation;
+    willingToRelocate =
+      explicitWilling ?? (explicitOpenReloc !== undefined ? explicitOpenReloc : base.relocation_preference.willing);
+    geoScope = resolveCandidateGeoScope({
+      open_to_relocation: openToRelocation,
+      relocation_preference: {
+        willing: willingToRelocate,
+        requirements,
+        preferred_regions: preferredRegions,
+        avoid,
+      },
+    });
+  }
+
   return {
     name: cleanStr(parsed.name, base.name, 100),
     system_name: systemName,
@@ -115,10 +179,8 @@ export function normalizeCandidateProfile(
     portfolio: cleanOptionalStr(parsed.portfolio, base.portfolio, 240),
     target_roles: cleanArr(parsed.target_roles, base.target_roles),
     target_cities: cleanArr(parsed.target_cities, base.target_cities),
-    open_to_relocation:
-      typeof parsed.open_to_relocation === 'boolean'
-        ? parsed.open_to_relocation
-        : base.open_to_relocation,
+    open_to_relocation: openToRelocation,
+    geo_scope: geoScope,
     enable_internshala:
       typeof parsed.enable_internshala === 'boolean'
         ? parsed.enable_internshala
@@ -128,26 +190,16 @@ export function normalizeCandidateProfile(
         ? parsed.enable_third_party_feeds
         : Boolean(base.enable_third_party_feeds),
     relocation_preference: {
-      willing:
-        typeof rawReloc?.willing === 'boolean'
-          ? rawReloc.willing
-          : base.relocation_preference.willing,
-      requirements: cleanOptionalArr(
-        rawReloc?.requirements,
-        base.relocation_preference.requirements
-      ),
-      preferred_regions: cleanOptionalArr(
-        rawReloc?.preferred_regions,
-        base.relocation_preference.preferred_regions
-      ),
-      avoid: cleanOptionalArr(
-        rawReloc?.avoid,
-        base.relocation_preference.avoid
-      ),
+      willing: willingToRelocate,
+      requirements,
+      preferred_regions: preferredRegions,
+      avoid,
     },
     experience_level: cleanStr(parsed.experience_level, base.experience_level, 80),
     experience_years: expYears,
-    key_metrics: cleanOptionalArr(parsed.key_metrics, base.key_metrics),
+    key_metrics: Array.isArray(parsed.key_metrics)
+      ? sanitizeProofMetrics(parsed.key_metrics)
+      : sanitizeProofMetrics(base.key_metrics),
     skills: cleanOptionalArr(parsed.skills, base.skills),
     min_salary_lpa: minLpa,
     min_salary_usd_annual: minUsd,
