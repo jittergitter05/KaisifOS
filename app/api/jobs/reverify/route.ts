@@ -88,10 +88,15 @@ export async function POST(req: NextRequest) {
         let extractedViaAts = false;
         try {
           const single = await extractSingleJobFromUrl(rawUrl);
-          if (single?.ok && single.job && String(single.job.description || '').length >= 120) {
+          if (single?.closed) {
+            listingRemovedHttp = true;
+            resolvedDescription = `${resolvedDescription}\nThis job posting is no longer available (${single.error || `HTTP ${single.status}`}).`.trim();
+            fetchWarning = single.error || `Official posting URL returned HTTP ${single.status} — this listing is closed or removed.`;
+            extractedViaAts = true;
+          } else if (single?.ok && single.job && String(single.job.description || '').length >= 120) {
             const j = single.job;
             resolvedDescription = String(j.description).slice(0, 14000);
-            if (j.location && (!location || /^(not specified|remote|flexible|direct)/i.test(location))) {
+            if (j.location && j.location.trim().length >= 2) {
               location = j.location;
             }
             if (
@@ -221,16 +226,23 @@ export async function POST(req: NextRequest) {
       location: verifiedLocation,
       salary: verifiedSalary,
       descriptionSnippet,
-      score: evaluation.score,
-      reasons: reasonsStr,
+      score: listingRemovedHttp ? 0 : evaluation.score,
+      reasons: listingRemovedHttp
+        ? (fetchWarning || 'Listing closed / removed (HTTP 404/410).')
+        : reasonsStr,
       gap: gapStr,
       resumeAngle: resumeAngleStr,
       dm: dmStr,
       emailDraft: emailDraftStr || undefined,
       subscores: evaluation.subscores as unknown as Record<string, unknown>,
       jdClauses: evaluation.jd_clauses,
-      evaluationStatus: isOfflineFallback ? ('DETERMINISTIC_ONLY' as const) : ('LLM_SCORED' as const),
-      needsLlmRetry: isOfflineFallback,
+      evaluationStatus: listingRemovedHttp
+        ? ('REJECTED_GATE' as const)
+        : isOfflineFallback
+        ? ('DETERMINISTIC_ONLY' as const)
+        : ('LLM_SCORED' as const),
+      needsLlmRetry: listingRemovedHttp ? false : isOfflineFallback,
+      ...(listingRemovedHttp ? { status: 'REJECTED' } : {}),
       applyKit: null,
       metricsVersion,
     };
@@ -248,6 +260,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       persisted,
       fetchedFromUrl,
+      listingClosed: listingRemovedHttp,
       usedManualJd: manualDescription.length >= 60,
       fetchWarning,
       engineUsed: evaluation.engine_used,
@@ -255,8 +268,8 @@ export async function POST(req: NextRequest) {
         location: verifiedLocation,
         salary: verifiedSalary,
         descriptionSnippet,
-        score: evaluation.score,
-        reasons: reasonsStr,
+        score: patch.score,
+        reasons: patch.reasons,
         gap: gapStr,
         resumeAngle: resumeAngleStr,
         dm: dmStr,
@@ -265,6 +278,7 @@ export async function POST(req: NextRequest) {
         jdClauses: evaluation.jd_clauses,
         evaluationStatus: patch.evaluationStatus,
         needsLlmRetry: patch.needsLlmRetry,
+        ...(listingRemovedHttp ? { status: 'REJECTED' } : {}),
       },
     });
   } catch (err) {

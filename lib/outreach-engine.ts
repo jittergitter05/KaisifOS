@@ -109,11 +109,25 @@ export function buildPeopleSearchLinks(
 ): PeopleSearchLink[] {
   const companyClean = cleanCompanyForSearch(job.company || '');
   const companyQuoted = companyClean ? `"${companyClean}"` : 'Tech';
-  const locLower = `${job.location || ''} ${(preferredCities || []).join(' ')}`.toLowerCase();
+  const jobLocLower = String(job.location || '').toLowerCase();
+  const isGlobalRemoteJob =
+    /\b(remote|worldwide|anywhere|global|distributed)\b/.test(jobLocLower) &&
+    !/\b(india|hyderabad|bengaluru|bangalore|mumbai|pune|delhi|gurgaon|gurugram|noida|chennai)\b/.test(
+      jobLocLower
+    );
+  const locLower = isGlobalRemoteJob
+    ? ''
+    : `${jobLocLower} ${!jobLocLower || /india/.test(jobLocLower) ? (preferredCities || []).join(' ') : ''}`.toLowerCase();
   const geoHint = locLower.includes('hyderabad')
     ? 'Hyderabad'
     : locLower.includes('bengaluru') || locLower.includes('bangalore')
     ? 'Bengaluru'
+    : locLower.includes('mumbai')
+    ? 'Mumbai'
+    : locLower.includes('pune')
+    ? 'Pune'
+    : locLower.includes('delhi') || locLower.includes('gurgaon') || locLower.includes('gurugram')
+    ? 'Delhi NCR'
     : locLower.includes('india')
     ? 'India'
     : '';

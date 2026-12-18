@@ -108,6 +108,24 @@ export interface CandidateProfile {
   experience_years: number;
   experience_level: string;
   portfolio: string;
+  first_name?: string;
+  last_name?: string;
+  phone?: string;
+  country?: string;
+  current_city?: string;
+  linkedin_url?: string;
+  notice_period?: string;
+  current_ctc_lpa?: string;
+  current_company?: string;
+  current_designation?: string;
+  eeo_gender?: string;
+  work_history?: Array<{
+    company: string;
+    title: string;
+    start: string;
+    end: string;
+    current?: boolean;
+  }>;
   key_metrics: string[];
   skills: string[];
   languages: string[];

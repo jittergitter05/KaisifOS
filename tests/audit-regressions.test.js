@@ -15,6 +15,7 @@ import { deterministicEvaluateJob } from '../lib/llm';
 import { buildDeterministicTailorPack } from '../lib/tailor-engine';
 import { buildDeterministicRolePrepPack } from '../lib/prep-engine';
 import {
+  buildPeopleSearchLinks,
   computeJobFreshnessAndCadence,
   generateFollowUpDraft,
 } from '../lib/outreach-engine';
@@ -595,5 +596,66 @@ describe('E2E Audit Regression Suite', () => {
     const neonSrc = fs.readFileSync(path.join(process.cwd(), 'lib/neon-db.js'), 'utf8');
     expect(neonSrc).toContain('OUTREACH_DRAFTED: 2');
     expect(neonSrc).toContain('GHOSTED: 3');
+  });
+
+  it('Round-3: prevents Apply Kit meta leaks, omits Hyderabad on global remote people searches, guards closed listings & retry timeout, and exposes autofill fields', () => {
+    const remoteLinks = buildPeopleSearchLinks(
+      { title: 'Growth Marketer', company: 'PostHog', location: 'Remote' },
+      ['Hyderabad']
+    );
+    for (const l of remoteLinks) {
+      expect(decodeURIComponent(l.url)).not.toContain('Hyderabad');
+    }
+    const hydLinks = buildPeopleSearchLinks(
+      { title: 'Associate Product Manager', company: 'Acme', location: 'Hyderabad, India' },
+      ['Hyderabad']
+    );
+    expect(decodeURIComponent(hydLinks[0].url)).toContain('Hyderabad');
+
+    const tailor = buildDeterministicTailorPack(
+      {
+        title: 'Growth Marketer',
+        company: 'PostHog',
+        location: 'Remote',
+        resumeAngle: 'Lead summary with hands-on Product Marketing, Growth Marketing execution tailored for PostHog',
+        description: 'Requires PostHog, SQL, HTML / CSS, Git / GitHub, SEO.',
+      },
+      { ...FORK_PROFILE_TEMPLATES.pm_growth, key_metrics: [] }
+    );
+    expect(tailor.cover_note_body).not.toContain('Focus for my first 30 days: Lead summary with');
+    expect(tailor.tailored_bullets.every((b) => !b.jd_alignment.startsWith('Lead summary with'))).toBe(true);
+    expect(tailor.ats_keywords_to_prep).toContain('PostHog');
+
+    const prep = buildDeterministicRolePrepPack(
+      {
+        title: 'Growth Marketer',
+        company: 'PostHog',
+        gap: 'Highlight quantitative funnel & systems ownership during screening.',
+      },
+      { ...FORK_PROFILE_TEMPLATES.pm_growth, key_metrics: [] }
+    );
+    expect(prep.screening_questions[1].question).not.toContain('Highlight quantitative funnel');
+
+    const scraperSrc = fs.readFileSync(path.join(process.cwd(), 'lib/career-scraper.ts'), 'utf8');
+    expect(scraperSrc).toContain('CLOSED_LISTING_BODY_RE');
+    expect(scraperSrc).toContain('found.isListed === false');
+
+    const reverifySrc = fs.readFileSync(path.join(process.cwd(), 'app/api/jobs/reverify/route.ts'), 'utf8');
+    expect(reverifySrc).toContain('single?.closed');
+    expect(reverifySrc).toContain('listingClosed: listingRemovedHttp');
+
+    const liveScoutSrc = fs.readFileSync(path.join(process.cwd(), 'app/api/scout/live/route.ts'), 'utf8');
+    expect(liveScoutSrc).toContain("mode === 'retry_pending' ? 2 : 6");
+
+    const runnerSrc = fs.readFileSync(path.join(process.cwd(), 'lib/scout-runner.ts'), 'utf8');
+    expect(runnerSrc).toContain('retryDeadlineMs');
+
+    const tailorSrc = fs.readFileSync(path.join(process.cwd(), 'lib/tailor-engine.ts'), 'utf8');
+    expect(tailorSrc).toContain('totalBudgetMs: 7500');
+
+    const drawerSrc = fs.readFileSync(path.join(process.cwd(), 'components/JobAuditDrawer.tsx'), 'utf8');
+    expect(drawerSrc).toContain('handleCopyAutofillPacket');
+    expect(drawerSrc).toContain('Copy Autofill');
+    expect(drawerSrc).toContain('data.listingClosed');
   });
 });

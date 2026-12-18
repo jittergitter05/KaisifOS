@@ -233,6 +233,29 @@ export async function POST(request: NextRequest) {
         .trim()
         .slice(0, 120),
       portfolio: sanitizeHttpUrl(body.portfolio ?? current.portfolio ?? '', 300),
+      first_name: String(body.first_name ?? current.first_name ?? '').trim().slice(0, 80),
+      last_name: String(body.last_name ?? current.last_name ?? '').trim().slice(0, 80),
+      phone: String(body.phone ?? current.phone ?? '').trim().slice(0, 40),
+      country: String(body.country ?? current.country ?? '').trim().slice(0, 80),
+      current_city: String(body.current_city ?? current.current_city ?? '').trim().slice(0, 80),
+      linkedin_url: sanitizeHttpUrl(body.linkedin_url ?? current.linkedin_url ?? '', 300),
+      notice_period: String(body.notice_period ?? current.notice_period ?? '').trim().slice(0, 60),
+      current_ctc_lpa: String(body.current_ctc_lpa ?? current.current_ctc_lpa ?? '').trim().slice(0, 40),
+      current_company: String(body.current_company ?? current.current_company ?? '').trim().slice(0, 120),
+      current_designation: String(body.current_designation ?? current.current_designation ?? '').trim().slice(0, 120),
+      eeo_gender: String(body.eeo_gender ?? current.eeo_gender ?? '').trim().slice(0, 60),
+      work_history: Array.isArray(body.work_history)
+        ? body.work_history
+            .slice(0, 10)
+            .map((w: Record<string, unknown>) => ({
+              company: String(w?.company || '').trim().slice(0, 120),
+              title: String(w?.title || '').trim().slice(0, 120),
+              start: String(w?.start || '').trim().slice(0, 32),
+              end: String(w?.end || '').trim().slice(0, 32),
+              current: Boolean(w?.current),
+            }))
+            .filter((w: { company: string; title: string }) => w.company || w.title)
+        : current.work_history,
       key_metrics: Array.isArray(body.key_metrics)
         ? sanitizeProofMetrics(body.key_metrics)
         : sanitizeProofMetrics(current.key_metrics),

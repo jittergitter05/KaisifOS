@@ -70,10 +70,10 @@ export function buildDeterministicRolePrepPack(
           : `Anchor on ${job.company}'s product roadmap and explain how your hands-on experience in ${skillsList} maps directly to the ${job.title} priorities.`,
       },
       {
-        question: `How do you address the identified role gap (${job.gap || 'domain tenure'})?`,
+        question: `How do you address potential experience or skill gaps for the ${job.title} role?`,
         answer_framework: m2 || m1
-          ? `Reframe tenure into output density: walk through the workflow behind "${m2 || m1}" and offer a concrete 30-day execution plan for ${job.company}.`
-          : `Reframe tenure into shipping velocity using your core stack (${skillsList}) and present a concise 30-day onboarding plan for ${job.company}.`,
+          ? `Reframe tenure into output density: walk through the workflow behind "${m2 || m1}"${job.gap && !/^highlight\b/i.test(job.gap) ? ` (addressing: ${trimTrailingPeriod(job.gap)})` : ''} and offer a concrete 30-day execution plan for ${job.company}.`
+          : `Reframe tenure into shipping velocity using your core stack (${skillsList})${job.gap && !/^highlight\b/i.test(job.gap) ? ` — address ${trimTrailingPeriod(job.gap)}` : ''} — and present a concise 30-day onboarding plan for ${job.company}.`,
       },
       {
         question: `Walk through a high-impact experiment or system you shipped end-to-end.`,

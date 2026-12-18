@@ -37,8 +37,11 @@ const CANONICAL_ATS_TERMS = [
   'PRD',
   'Mixpanel',
   'Amplitude',
+  'PostHog',
   'HubSpot',
   'Figma',
+  'HTML / CSS',
+  'Git / GitHub',
   'Next.js',
   'TypeScript',
   'React',
@@ -48,6 +51,15 @@ const CANONICAL_ATS_TERMS = [
   'Activation',
   'Pricing & Packaging',
   'Competitive Intelligence',
+  'Excel',
+  'Google Sheets',
+  'Looker',
+  'Power BI',
+  'Tableau',
+  'Webflow',
+  'Notion',
+  'Canva',
+  'SEMrush',
 ];
 
 function extractJdKeywords(text: string, profile: CandidateProfile): {
@@ -120,10 +132,12 @@ export function buildDeterministicTailorPack(
 
   if (bullets.length < 3) {
     const stackFallback = topSkills || (profile.skills || []).slice(0, 4).join(', ') || 'product discovery & analytics';
+    const rawAngle = String(job.resumeAngle || '').trim();
+    const isMetaCoaching = /^(?:lead|tailor|align|highlight)\s+summary\b/i.test(rawAngle);
     bullets.push({
       bullet: `Shipped end-to-end execution workflows across ${stackFallback}, translating user signals into clearer onboarding and funnel improvements for ${job.company}'s ${job.title} scope.`,
       grounded_proof: `Verified core stack: ${stackFallback}`,
-      jd_alignment: job.resumeAngle || `Core execution fit for ${job.title}`,
+      jd_alignment: !isMetaCoaching && rawAngle ? rawAngle : `${topSkills || 'Core execution'} · ${job.title}`,
     });
   }
 
@@ -139,8 +153,14 @@ export function buildDeterministicTailorPack(
   if (metrics[1]) bulletLines.push(`• ${metrics[1]}`);
   bulletLines.push(`• Hands-on fluency across ${(profile.skills || []).slice(0, 6).join(', ')}`);
 
+  const rawAngleForCover = String(job.resumeAngle || '').trim();
+  const safeThirtyDayFocus =
+    rawAngleForCover && !/^(?:lead|tailor|align|highlight)\s+summary\b/i.test(rawAngleForCover)
+      ? rawAngleForCover
+      : `shipping measurable experiments and process improvements aligned with ${job.company}'s ${job.title} goals`;
+
   const coverBody = stripTemplatePlaceholders(
-    `Dear ${job.company} Hiring Team,\n\nI am applying for the ${job.title} position at ${job.company}. My work sits directly at the intersection of ${topSkills || 'product strategy, growth analytics, and 0-to-1 execution'}.\n\nKey verified highlights I would bring to ${job.company}:\n${bulletLines.join('\n')}\n\nFocus for my first 30 days: ${job.resumeAngle || `shipping measurable improvements aligned with ${job.company}'s product and growth KPIs`}.\n\nPortfolio & live case studies: ${profile.portfolio || 'Available on request'}\n\nBest regards,\n${profile.name}`,
+    `Dear ${job.company} Hiring Team,\n\nI am applying for the ${job.title} position at ${job.company}. My work sits directly at the intersection of ${topSkills || 'product strategy, growth analytics, and 0-to-1 execution'}.\n\nKey verified highlights I would bring to ${job.company}:\n${bulletLines.join('\n')}\n\nFocus for my first 30 days: ${safeThirtyDayFocus}.\n\nPortfolio & live case studies: ${profile.portfolio || 'Available on request'}\n\nBest regards,\n${profile.name}`,
     profile.name
   );
 
@@ -359,7 +379,7 @@ Return strictly valid JSON:
   const llmRes = await generateStructuredJSONWithLLM<Record<string, unknown>>(
     prompt,
     'You are an executive ATS resume and interview strategist. Ground every claim strictly in verified proof and return strictly valid JSON.',
-    { thinkingLevel: 'LOW', totalBudgetMs: 22000, maxTokens: 1900 }
+    { thinkingLevel: 'LOW', totalBudgetMs: 7500, maxTokens: 1600 }
   );
 
   const fallbackBullets = (baselineTailor.tailored_bullets || []).map((b) => ({

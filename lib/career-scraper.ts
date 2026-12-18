@@ -1434,6 +1434,21 @@ export interface ExtractedSingleJobResult {
  * (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Workday) before falling back to HTML/JSON-LD.
  * Explicitly flags blocked (401/402/403/429) or closed (404/410) pages instead of faking success.
  */
+const CLOSED_LISTING_BODY_RE =
+  /\b(?:this job has expired|no longer accepting applications|applications are closed for this job|applications are closed|position has been filled|this role has been closed|this posting is no longer available|job is no longer available|looks like this career opportunity is no longer available|career opportunity is no longer available|sorry, this job is closed|this vacancy has expired|listing has expired|404\s*[-–—]?\s*page not found)\b/i;
+
+function isClosedListingText(title: string, body: string): boolean {
+  const titleCheck = String(title || '').trim();
+  if (/^(?:page not found|404|job not found|expired)/i.test(titleCheck)) return true;
+  const snippet = String(body || '').slice(0, 2500);
+  if (CLOSED_LISTING_BODY_RE.test(snippet)) {
+    if (snippet.length < 4000 || /\b(?:expired|applications are closed|no longer accepting|no longer available|has been filled)\b/i.test(snippet.slice(0, 600))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function extractSingleJobFromUrl(rawUrl: string): Promise<ExtractedSingleJobResult> {
   const cleanUrl = /^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`;
   const urlCheck = validateSafePublicUrl(cleanUrl, { allowLocalDev: false });
@@ -1545,6 +1560,16 @@ export async function extractSingleJobFromUrl(rawUrl: string): Promise<Extracted
         `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`,
         { signal: AbortSignal.timeout(5500) }
       );
+      if (ashRes.status === 404 || ashRes.status === 410) {
+        return {
+          ok: false,
+          blocked: false,
+          closed: true,
+          status: ashRes.status,
+          finalUrl: cleanUrl,
+          error: `Ashby board returned HTTP ${ashRes.status} — this role or board is closed/removed.`,
+        };
+      }
       if (ashRes.ok) {
         const data = await ashRes.json();
         const found = (Array.isArray(data?.jobs) ? data.jobs : []).find(
@@ -1552,27 +1577,69 @@ export async function extractSingleJobFromUrl(rawUrl: string): Promise<Extracted
             String(item?.id || '').toLowerCase() === jobId.toLowerCase() ||
             String(item?.jobUrl || '').includes(jobId)
         );
-        if (found) {
+        if (!found || found.isListed === false) {
           return {
-            ok: true,
+            ok: false,
             blocked: false,
-            closed: false,
-            status: 200,
-            finalUrl: String(found.jobUrl || cleanUrl),
-            job: {
-              title: String(found.title || '').trim() || 'Open Role',
-              company: slugToTitleCase(slug),
-              location: String(found.location || (found.isRemote ? 'Remote' : 'Hybrid')),
-              salary: String(found.compensation?.compensationTierSummary || 'Not listed'),
-              description: decodeAndStripHtml(
-                found.descriptionPlain || found.descriptionHtml || ''
-              ).slice(0, 12000),
-              url: String(found.jobUrl || cleanUrl),
-              source: 'Ashby',
-              postedAt: found.publishedAt || found.publishedDate || null,
-            },
+            closed: true,
+            status: 404,
+            finalUrl: cleanUrl,
+            error: 'Ashby posting is no longer listed on the active job board (closed or filled).',
           };
         }
+        // Double-check live posting HTML status because Ashby JSON can lag behind removed postings
+        const targetUrl = String(found.jobUrl || cleanUrl);
+        try {
+          const headCheck = await fetch(targetUrl, {
+            method: 'GET',
+            headers: { 'User-Agent': 'KaisifOS-JobVerifier/1.0 (+https://github.com)' },
+            signal: AbortSignal.timeout(3500),
+          });
+          if (headCheck.status === 404 || headCheck.status === 410) {
+            return {
+              ok: false,
+              blocked: false,
+              closed: true,
+              status: headCheck.status,
+              finalUrl: targetUrl,
+              error: `Ashby posting URL returned HTTP ${headCheck.status} — this role is closed or removed.`,
+            };
+          }
+          if (headCheck.ok) {
+            const pageSnippet = (await headCheck.text()).slice(0, 6000);
+            if (isClosedListingText('', decodeAndStripHtml(pageSnippet))) {
+              return {
+                ok: false,
+                blocked: false,
+                closed: true,
+                status: 410,
+                finalUrl: targetUrl,
+                error: 'Ashby posting page indicates this job is closed or expired.',
+              };
+            }
+          }
+        } catch {
+          // Proceed with JSON metadata if HTML probe times out
+        }
+        return {
+          ok: true,
+          blocked: false,
+          closed: false,
+          status: 200,
+          finalUrl: targetUrl,
+          job: {
+            title: String(found.title || '').trim() || 'Open Role',
+            company: slugToTitleCase(slug),
+            location: String(found.location || (found.isRemote ? 'Remote' : 'Hybrid')),
+            salary: String(found.compensation?.compensationTierSummary || 'Not listed'),
+            description: decodeAndStripHtml(
+              found.descriptionPlain || found.descriptionHtml || ''
+            ).slice(0, 12000),
+            url: targetUrl,
+            source: 'Ashby',
+            postedAt: found.publishedAt || found.publishedDate || null,
+          },
+        };
       }
     }
 
@@ -1728,20 +1795,37 @@ export async function extractSingleJobFromUrl(rawUrl: string): Promise<Extracted
     };
   }
   if (!fetched.ok) {
+    const isClosedHttp = fetched.status === 404 || fetched.status === 410;
     const isBlocked = [401, 402, 403, 429].includes(fetched.status);
     return {
       ok: false,
       blocked: isBlocked,
-      closed: false,
+      closed: isClosedHttp,
       status: fetched.status,
       finalUrl: fetched.finalUrl,
-      error: isBlocked
+      error: isClosedHttp
+        ? `Job posting returned HTTP ${fetched.status} — this role is closed or expired.`
+        : isBlocked
         ? `Target site blocked automated extraction (HTTP ${fetched.status}). Paste the job description text manually.`
         : fetched.error || `Could not read URL (HTTP ${fetched.status}). Paste the job description text instead.`,
     };
   }
 
   const html = fetched.text || '';
+  const quickDocTitle = decodeAndStripHtml(
+    html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] || ''
+  ).trim();
+  const quickBodyText = decodeAndStripHtml(html).slice(0, 3500);
+  if (isClosedListingText(quickDocTitle, quickBodyText)) {
+    return {
+      ok: false,
+      blocked: false,
+      closed: true,
+      status: 410,
+      finalUrl: fetched.finalUrl,
+      error: 'Job posting page indicates applications are closed, expired, or removed.',
+    };
+  }
   const ldJobs = extractJsonLdJobPostings(html, fetched.finalUrl);
   if (ldJobs.length > 0 && (ldJobs[0].description || '').length >= 80) {
     const j = ldJobs[0];

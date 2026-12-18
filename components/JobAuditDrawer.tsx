@@ -310,7 +310,13 @@ export default function JobAuditDrawer({
         }
       }
 
-      if (data.fetchWarning) {
+      if (data.listingClosed) {
+        setShowManualJdInput(false);
+        setReverifyNotice({
+          ok: false,
+          text: data.fetchWarning || 'Listing is closed, expired, or HTTP 404/410 — archived from active queue.',
+        });
+      } else if (data.fetchWarning) {
         setShowManualJdInput(true);
         setReverifyNotice({
           ok: false,
@@ -347,6 +353,34 @@ export default function JobAuditDrawer({
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+
+  const handleCopyAutofillPacket = async () => {
+    try {
+      const res = await fetch('/api/profile', { cache: 'no-store' });
+      const p = res.ok ? await res.json() : null;
+      if (!p) return;
+      const lines = [
+        `First Name: ${p.first_name || '(missing — set in Profile)'}`,
+        `Last Name: ${p.last_name || '(missing — set in Profile)'}`,
+        `Email: ${p.email || '(missing)'}`,
+        `Phone: ${p.phone || '(missing — set in Profile)'}`,
+        `Country: ${p.country || '(missing — set in Profile)'}`,
+        `Current City: ${p.current_city || '(missing — set in Profile)'}`,
+        `LinkedIn: ${p.linkedin_url || '(missing — set in Profile)'}`,
+        `Portfolio: ${p.portfolio || '(missing)'}`,
+        `Experience Years: ${p.experience_years ?? 0}`,
+        `Current Company: ${p.current_company || 'N/A'}`,
+        `Current Designation: ${p.current_designation || 'N/A'}`,
+        `Notice Period: ${p.notice_period || 'Immediate'}`,
+        `Current CTC: ${p.current_ctc_lpa || 'N/A'}`,
+        `Expected CTC Floor: ₹${p.min_salary_lpa ?? 8} LPA / $${Number(p.min_salary_usd_annual ?? 30000).toLocaleString()} USD`,
+        ...(p.eeo_gender ? [`Gender: ${p.eeo_gender}`] : []),
+      ];
+      await handleCopy(lines.join('\n'), 'autofill');
+    } catch {
+      // Ignore network failure silently
+    }
+  };
 
   const handlePrintKit = () => {
     if (!job || !applyKit) return;
@@ -973,7 +1007,22 @@ export default function JobAuditDrawer({
                         <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                           {applyKit.engine_used || 'Apply Kit Ready'}
                         </span>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleCopyAutofillPacket}
+                            className="px-2.5 py-1 text-xs font-medium rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {copiedKey === 'autofill' ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-500" /> Autofill Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" /> Copy Autofill
+                              </>
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={() =>

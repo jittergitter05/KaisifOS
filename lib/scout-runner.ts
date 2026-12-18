@@ -862,8 +862,16 @@ export async function executeLiveScoutRun(options?: {
 
     const committedJobs: ScoutRunSummary['committed_jobs'] = [];
     let stillQueuedCount = 0;
+    const retryDeadlineMs = Date.now() + 18_000;
+    const metricsVer = computeMetricsVersionHash(profile.key_metrics);
 
     for (const candidate of pendingJobs) {
+      const remainingBudget = retryDeadlineMs - Date.now();
+      if (remainingBudget < 2000) {
+        stillQueuedCount += 1;
+        warnings.push('Time budget reached during AI retry — click Retry AI Queue again for remaining roles.');
+        break;
+      }
       const evalResult = await evaluateRoleWithLLM(
         {
           title: candidate.title,
@@ -872,7 +880,8 @@ export async function executeLiveScoutRun(options?: {
           salary: candidate.salary,
           description: candidate.description,
         },
-        profile
+        profile,
+        { totalBudgetMs: Math.min(7500, remainingBudget) }
       );
 
       const isDeterministicFallback = String(evalResult.engine_used || '')
@@ -913,6 +922,7 @@ export async function executeLiveScoutRun(options?: {
             ? ({ ...evalResult.subscores } as Record<string, unknown>)
             : undefined,
           jdClauses: evalResult.jd_clauses,
+          metricsVersion: metricsVer,
         });
       }
       updateLocalJobRow(

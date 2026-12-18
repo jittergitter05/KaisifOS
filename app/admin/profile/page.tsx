@@ -900,6 +900,129 @@ export default function ProfileWorkspacePage() {
               </div>
             </div>
 
+            <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
+              <div>
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Application Autofill Details (private — used by Copy Autofill Packet)
+                </h3>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Fill once so Greenhouse / Lever / Ashby forms can be pasted cleanly without manual lookups.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <input
+                  type="text"
+                  placeholder="First name"
+                  value={profile.first_name || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, first_name: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Last name"
+                  value={profile.last_name || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, last_name: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="tel"
+                  placeholder="Phone (+91 ...)"
+                  value={profile.phone || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, phone: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Country (e.g. India)"
+                  value={profile.country || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, country: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Current city (e.g. Hyderabad)"
+                  value={profile.current_city || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, current_city: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="url"
+                  placeholder="LinkedIn URL"
+                  value={profile.linkedin_url || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, linkedin_url: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Current company (or N/A)"
+                  value={profile.current_company || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, current_company: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Current designation"
+                  value={profile.current_designation || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, current_designation: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Notice period (e.g. Immediate)"
+                  value={profile.notice_period || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, notice_period: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Current CTC (LPA or N/A)"
+                  value={profile.current_ctc_lpa || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, current_ctc_lpa: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+                <input
+                  type="text"
+                  placeholder="EEO Gender (optional)"
+                  value={profile.eeo_gender || ''}
+                  onChange={(e) => {
+                    setProfile({ ...profile, eeo_gender: e.target.value });
+                    setHasUnsavedChanges(true);
+                  }}
+                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
             <div>
               <div className="flex items-center justify-between gap-2 mb-1">
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">

@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
     const summary = await executeLiveScoutRun({
       minScoreToCommit: 75,
-      maxToEvaluate: 6,
+      maxToEvaluate: mode === 'retry_pending' ? 2 : 6,
       mode,
     });
 
