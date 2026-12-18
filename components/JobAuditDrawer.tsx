@@ -18,15 +18,19 @@ import {
   Save,
   AlertTriangle,
   ShieldCheck,
+  Download,
 } from 'lucide-react';
 import { copyToClipboardSafe, safeExternalUrl } from '@/lib/utils';
 import { evaluateListingFreshness } from '@/lib/eligibility';
 import type { JdClauses } from '@/lib/jd-extractor.js';
+import type { CandidateProfile } from '@/lib/profile-presets';
+import { buildAutofillFields, formatAutofillPacket } from '@/lib/autofill';
 import {
   buildPeopleSearchLinks,
   computeJobFreshnessAndCadence,
 } from '@/lib/outreach-engine';
 import OperationProgress from '@/components/OperationProgress';
+import { useToast } from '@/components/ToastProvider';
 
 export interface AuditableJob {
   rowId?: number;
@@ -149,8 +153,12 @@ export default function JobAuditDrawer({
   }) => void;
   onJobUpdated?: (patch: Partial<AuditableJob>) => void;
 }) {
+  const { pushToast } = useToast();
   const [activeTab, setActiveTab] = useState<'overview' | 'apply_kit' | 'outreach'>('overview');
   const [showBreakdown, setShowBreakdown] = useState(false);
+  const [autofillProfile, setAutofillProfile] = useState<Partial<CandidateProfile> | null>(null);
+  const [hasResumePdf, setHasResumePdf] = useState(false);
+  const [resumePdfName, setResumePdfName] = useState('resume.pdf');
 
   const [applyKit, setApplyKit] = useState<ApplyKitPayload | null>(null);
   const [loadingKit, setLoadingKit] = useState(false);
@@ -356,31 +364,40 @@ export default function JobAuditDrawer({
 
   const handleCopyAutofillPacket = async () => {
     try {
-      const res = await fetch('/api/profile', { cache: 'no-store' });
-      const p = res.ok ? await res.json() : null;
+      let p = autofillProfile;
+      if (!p) {
+        const res = await fetch('/api/profile', { cache: 'no-store' });
+        p = res.ok ? await res.json() : null;
+        if (p) setAutofillProfile(p);
+      }
       if (!p) return;
-      const lines = [
-        `First Name: ${p.first_name || '(missing — set in Profile)'}`,
-        `Last Name: ${p.last_name || '(missing — set in Profile)'}`,
-        `Email: ${p.email || '(missing)'}`,
-        `Phone: ${p.phone || '(missing — set in Profile)'}`,
-        `Country: ${p.country || '(missing — set in Profile)'}`,
-        `Current City: ${p.current_city || '(missing — set in Profile)'}`,
-        `LinkedIn: ${p.linkedin_url || '(missing — set in Profile)'}`,
-        `Portfolio: ${p.portfolio || '(missing)'}`,
-        `Experience Years: ${p.experience_years ?? 0}`,
-        `Current Company: ${p.current_company || 'N/A'}`,
-        `Current Designation: ${p.current_designation || 'N/A'}`,
-        `Notice Period: ${p.notice_period || 'Immediate'}`,
-        `Current CTC: ${p.current_ctc_lpa || 'N/A'}`,
-        `Expected CTC Floor: ₹${p.min_salary_lpa ?? 8} LPA / $${Number(p.min_salary_usd_annual ?? 30000).toLocaleString()} USD`,
-        ...(p.eeo_gender ? [`Gender: ${p.eeo_gender}`] : []),
-      ];
-      await handleCopy(lines.join('\n'), 'autofill');
+      await handleCopy(formatAutofillPacket(p), 'autofill');
+      pushToast({ tone: 'success', message: 'Autofill packet copied — ready to paste into ATS forms.' });
     } catch {
       // Ignore network failure silently
     }
   };
+
+  useEffect(() => {
+    if (!job || activeTab !== 'apply_kit') return;
+    if (!autofillProfile) {
+      fetch('/api/profile', { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d) setAutofillProfile(d);
+        })
+        .catch(() => {});
+    }
+    fetch('/api/resume/file?meta=1', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => {
+        if (m && typeof m.exists === 'boolean') {
+          setHasResumePdf(m.exists);
+          if (m.filename) setResumePdfName(m.filename);
+        }
+      })
+      .catch(() => {});
+  }, [job, activeTab, autofillProfile]);
 
   const handlePrintKit = () => {
     if (!job || !applyKit) return;
@@ -485,7 +502,7 @@ export default function JobAuditDrawer({
   return (
     <AnimatePresence>
       {job && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/50 dark:bg-black/65 backdrop-blur-xs">
+        <div className="animate-backdrop-in fixed inset-0 z-50 flex justify-end bg-black/50 dark:bg-black/65 backdrop-blur-xs">
           <div className="flex-1" onClick={onClose} />
           <motion.aside
             initial={{ x: '100%' }}
@@ -1044,6 +1061,15 @@ export default function JobAuditDrawer({
                               </>
                             )}
                           </button>
+                          {hasResumePdf && (
+                            <a
+                              href="/api/resume/file"
+                              title={`Download ${resumePdfName}`}
+                              className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-700 dark:text-slate-200 hover:border-emerald-500 inline-flex items-center gap-1.5"
+                            >
+                              <Download className="h-3 w-3" /> Resume PDF
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() =>
@@ -1070,6 +1096,42 @@ export default function JobAuditDrawer({
                           </button>
                         </div>
                       </div>
+
+                      {/* Per-Field 1-Click Copy Chips for ATS Forms */}
+                      {autofillProfile && (
+                        <section className="animate-pop-in rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                              1-Click Field Copy Chips
+                            </h3>
+                            {!hasResumePdf && (
+                              <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                Upload PDF in Profile → Autofill for 1-click download
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {buildAutofillFields(autofillProfile)
+                              .filter((f) => Boolean(f.value))
+                              .map((f) => (
+                                <button
+                                  key={f.key}
+                                  type="button"
+                                  onClick={() => handleCopy(f.value, `chip_${f.key}`)}
+                                  title={`Copy ${f.label}: ${f.value}`}
+                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-[11px] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                >
+                                  {copiedKey === `chip_${f.key}` ? (
+                                    <Check className="h-3 w-3 text-emerald-500 shrink-0" />
+                                  ) : (
+                                    <Copy className="h-2.5 w-2.5 text-slate-400 shrink-0" />
+                                  )}
+                                  <span className="font-medium">{f.label}</span>
+                                </button>
+                              ))}
+                          </div>
+                        </section>
+                      )}
 
                       <section className="space-y-1.5">
                         <h3 className="text-xs font-semibold text-slate-900 dark:text-white">

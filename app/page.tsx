@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import FadeIn from '@/components/FadeIn';
 import { getCandidateProfileAsync, resolveCandidateGeoScope, sanitizeProofMetrics } from '@/lib/profile';
+import { isTemplateProfile } from '@/lib/env-status';
+import { isNeonPostgresConfigured } from '@/lib/sheets';
 import { listCareerSources } from '@/lib/career-sources';
 import { siteConfig } from '@/config/site';
 import InteractiveEvaluator from '@/components/InteractiveEvaluator';
@@ -18,6 +20,7 @@ export default async function Home() {
 
   const brandName = profile.system_name || siteConfig.name;
   const activeSourceCount = sources.filter((s) => s.enabled).length;
+  const isLiveInstance = !isTemplateProfile(profile) && isNeonPostgresConfigured();
   const hasPortfolio =
     typeof profile.portfolio === 'string' &&
     /^https?:\/\//i.test(profile.portfolio) &&
@@ -43,12 +46,28 @@ export default async function Home() {
     <div className="flex flex-col flex-1 w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] font-sans">
       {/* Clean 3-Zone Top Bar */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 lg:px-10 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B0F17]/95 backdrop-blur-md">
-        <Link
-          href="/"
-          className="text-base font-display font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
-        >
-          {brandName}
-        </Link>
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <Link
+            href="/"
+            className="text-base font-display font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0"
+          >
+            {brandName}
+          </Link>
+          <span
+            title={
+              isLiveInstance
+                ? 'Connected to a configured personal database & profile'
+                : 'Starter template defaults — fork and configure your own Neon DB & OpenRouter key'
+            }
+            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border whitespace-nowrap shrink-0 ${
+              isLiveInstance
+                ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                : 'border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+            }`}
+          >
+            {isLiveInstance ? 'Live Workspace' : 'Template Demo'}
+          </span>
+        </div>
 
         <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-slate-600 dark:text-slate-400">
           <a

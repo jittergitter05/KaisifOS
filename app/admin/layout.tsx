@@ -6,6 +6,7 @@ import { Briefcase, FileCheck2, User, Settings, LogOut, ArrowUpRight, Command } 
 import { Button } from '@/components/ui/button';
 import ThemeToggle from '@/components/ThemeToggle';
 import CommandPalette from '@/components/CommandPalette';
+import { ToastProvider } from '@/components/ToastProvider';
 import { siteConfig } from '@/config/site';
 
 const NAV_ITEMS = [
@@ -45,6 +46,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   return (
+    <ToastProvider>
     <div className="flex min-h-screen w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] font-sans">
       <aside className="fixed inset-y-0 left-0 z-20 hidden w-56 flex-col border-r border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0B0F17] sm:flex">
         <div className="flex h-14 shrink-0 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800/90">
@@ -175,5 +177,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <main className="flex-1 overflow-x-hidden bg-slate-50 dark:bg-[#0B0F17]">{children}</main>
       </div>
     </div>
+    </ToastProvider>
   );
 }

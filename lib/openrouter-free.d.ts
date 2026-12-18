@@ -20,6 +20,19 @@ export interface OpenRouterFreeCallResult<T = Record<string, unknown>> {
   error?: string;
 }
 
+export interface OpenRouterModelTelemetry {
+  model: string;
+  attempts: number;
+  ok: number;
+  rateLimited: number;
+  timeouts: number;
+  errors: number;
+  lastLatencyMs: number;
+  lastStatus: string;
+  lastError: string;
+  lastSeenAt: string;
+}
+
 export interface OpenRouterFreePoolSnapshot {
   configured: boolean;
   authBlocked: boolean;
@@ -27,6 +40,9 @@ export interface OpenRouterFreePoolSnapshot {
   cachedFreeModelCount: number;
   topModels: string[];
   coolingDown: Array<{ id: string; reason: string; retryInSec: number }>;
+  lastSuccessfulModel?: string | null;
+  lastRunAt?: string | null;
+  telemetry?: OpenRouterModelTelemetry[];
 }
 
 export interface OpenRouterLiveProbeResult {

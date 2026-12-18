@@ -22,6 +22,7 @@ import {
 import { Button } from '@/components/ui/button';
 import JobAuditDrawer, { AuditableJob } from '@/components/JobAuditDrawer';
 import OperationProgress from '@/components/OperationProgress';
+import { useToast } from '@/components/ToastProvider';
 import { safeExternalUrl } from '@/lib/utils';
 import { evaluateListingFreshness, type ListingFreshnessResult } from '@/lib/eligibility';
 import { computePipelineStats } from '@/lib/stats';
@@ -65,7 +66,9 @@ function stageTone(stage: string): string {
 }
 
 export default function JobsWorkspacePage() {
+  const { pushToast } = useToast();
   const [jobs, setJobs] = useState<AuditableJob[]>([]);
+  const [sweepingLinks, setSweepingLinks] = useState(false);
   const [preferredCities, setPreferredCities] = useState<string[]>(['Hyderabad', 'India']);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -648,7 +651,8 @@ export default function JobsWorkspacePage() {
       {/* Status Banners */}
       {scanBanner && (
         <div
-          className={`px-4 py-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
+          role={scanBanner.ok ? 'status' : 'alert'}
+          className={`animate-alert-in px-4 py-3 rounded-lg border text-xs flex items-center justify-between gap-3 ${
             scanBanner.ok
               ? 'bg-emerald-50 dark:bg-emerald-950/35 border-emerald-200 dark:border-emerald-800/70 text-emerald-800 dark:text-emerald-200'
               : 'bg-rose-50 dark:bg-rose-950/35 border-rose-200 dark:border-rose-800/70 text-rose-800 dark:text-rose-200'
@@ -836,7 +840,37 @@ export default function JobsWorkspacePage() {
                       {staleReviewJobs.length === 1 ? '' : 's'} detected in your queue (past cohort year or &gt;45d old).
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={sweepingLinks}
+                      onClick={async () => {
+                        setSweepingLinks(true);
+                        try {
+                          const res = await fetch('/api/sheet-sync', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ action: 'sweep_closed_listings', maxCheck: 12 }),
+                          });
+                          const data = await res.json().catch(() => null);
+                          if (!res.ok || !data?.ok) throw new Error(data?.error || 'Sweep failed.');
+                          const msg = `Checked ${data.checked ?? 0} links · archived ${data.archived ?? 0} closed/expired role${data.archived === 1 ? '' : 's'}.`;
+                          setScanBanner({ ok: true, text: msg });
+                          pushToast({ tone: 'success', title: 'Dead-link sweep done', message: msg });
+                          await fetchJobs();
+                        } catch (err) {
+                          const msg = (err as Error).message;
+                          setScanBanner({ ok: false, text: msg });
+                          pushToast({ tone: 'error', message: msg });
+                        } finally {
+                          setSweepingLinks(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#111827] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {sweepingLinks ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                      Sweep dead links
+                    </button>
                     <button
                       type="button"
                       onClick={() => setHideStale((v) => !v)}

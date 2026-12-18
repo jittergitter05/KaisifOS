@@ -19,6 +19,13 @@ import {
   computeJobFreshnessAndCadence,
   generateFollowUpDraft,
 } from '../lib/outreach-engine';
+import { buildInstanceConfigStatus, isTemplateProfile } from '../lib/env-status';
+import {
+  buildAutofillFields,
+  computeAutofillReadiness,
+  formatAutofillPacket,
+} from '../lib/autofill';
+import { getOpenRouterFreePoolSnapshot } from '../lib/openrouter-free.js';
 import {
   deterministicParseResumeText,
   isReadableResumeText,
@@ -676,5 +683,79 @@ describe('E2E Audit Regression Suite', () => {
     expect(roundTripped.current_city).toBe('Hyderabad');
     expect(roundTripped.linkedin_url).toBe('https://www.linkedin.com/in/shaik-kaisif-basha/');
     expect(roundTripped.notice_period).toBe('Immediate Joiner');
+  });
+
+  it('Round-4: exposes template vs live config status, autofill helper + PDF readiness, animations, dead-link sweep, and AI telemetry', () => {
+    expect(isTemplateProfile({ name: 'Candidate Name' })).toBe(true);
+    expect(isTemplateProfile({ name: 'Shaik Kaisif Basha' })).toBe(false);
+
+    const templateStatus = buildInstanceConfigStatus({
+      neonConfigured: false,
+      sheetsConfigured: false,
+      authConfigured: false,
+      openRouterConfigured: false,
+      ingestWebhookConfigured: false,
+      discordConfigured: false,
+      hasResumePdf: false,
+      activeSourcesCount: 0,
+      healthySourcesCount: 0,
+      profile: { name: 'Candidate Name', target_roles: [] },
+    });
+    expect(templateStatus.mode).toBe('template-demo');
+    expect(templateStatus.coreReadyCount).toBe(0);
+
+    const liveStatus = buildInstanceConfigStatus({
+      neonConfigured: true,
+      sheetsConfigured: false,
+      authConfigured: true,
+      openRouterConfigured: true,
+      ingestWebhookConfigured: false,
+      discordConfigured: false,
+      hasResumePdf: true,
+      activeSourcesCount: 16,
+      healthySourcesCount: 13,
+      profile: { name: 'Shaik Kaisif Basha', target_roles: ['Associate Product Manager'], skills: ['SQL'], key_metrics: ['2,000+ alumni'] },
+    });
+    expect(liveStatus.mode).toBe('live-configured');
+    expect(liveStatus.coreReadyCount).toBe(liveStatus.coreTotalCount);
+
+    const richProfile = {
+      ...FORK_PROFILE_TEMPLATES.pm_growth,
+      first_name: 'Shaik Kaisif',
+      last_name: 'Basha',
+      email: 'user@example.com',
+      phone: '+91 70759 00236',
+      country: 'India',
+      current_city: 'Hyderabad',
+      linkedin_url: 'https://www.linkedin.com/in/shaik-kaisif-basha/',
+      portfolio: 'https://portjitterglitter.vercel.app/',
+      notice_period: 'Immediate Joiner',
+      work_history: [
+        { company: 'HireVeda', title: "Founder's Office Associate", start: 'Aug 2026', end: 'Oct 2026', current: false },
+      ],
+    };
+    const fields = buildAutofillFields(richProfile);
+    expect(fields.find((f) => f.key === 'phone')?.value).toBe('+91 70759 00236');
+    const packet = formatAutofillPacket(richProfile);
+    expect(packet).toContain('Work History:');
+    expect(packet).toContain('HireVeda');
+    const readiness = computeAutofillReadiness(richProfile, true);
+    expect(readiness.pct).toBe(100);
+    expect(readiness.missingLabels).toEqual([]);
+
+    const snap = getOpenRouterFreePoolSnapshot();
+    expect(Array.isArray(snap.telemetry)).toBe(true);
+
+    const css = fs.readFileSync(path.join(process.cwd(), 'app/globals.css'), 'utf8');
+    expect(css).toContain('@starting-style');
+    expect(css).toContain('prefers-reduced-motion');
+    expect(css).toContain('animate-toast-in');
+    expect(css).toContain('animate-alert-in');
+
+    const sheetSyncSrc = fs.readFileSync(path.join(process.cwd(), 'app/api/sheet-sync/route.ts'), 'utf8');
+    expect(sheetSyncSrc).toContain('sweep_closed_listings');
+    expect(fs.existsSync(path.join(process.cwd(), 'scripts/sweep-links.js'))).toBe(true);
+    expect(fs.existsSync(path.join(process.cwd(), 'docs/FORK_AND_CONFIG_GUIDE.md'))).toBe(true);
+    expect(fs.existsSync(path.join(process.cwd(), 'app/api/resume/file/route.ts'))).toBe(true);
   });
 });

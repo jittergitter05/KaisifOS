@@ -48,3 +48,11 @@ jobs:
           GOOGLE_SERVICE_KEY_BASE64: ${{ secrets.GOOGLE_SERVICE_KEY_BASE64 }}
           APP_URL: ${{ secrets.APP_URL }}
         run: node scripts/scout.js
+
+      - name: Sweep Dead Job Links
+        continue-on-error: true
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL_POOLED: ${{ secrets.DATABASE_URL_POOLED }}
+          SWEEP_MAX_JOBS: '35'
+        run: node scripts/sweep-links.js

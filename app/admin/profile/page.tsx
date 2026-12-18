@@ -16,6 +16,7 @@ import {
   Sparkles,
   ExternalLink,
   X,
+  Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,6 +28,8 @@ import {
   resolveCandidateGeoScope,
   sanitizeProofMetrics,
 } from '@/lib/profile-presets';
+import { computeAutofillReadiness } from '@/lib/autofill';
+import { useToast } from '@/components/ToastProvider';
 import { safeExternalUrl } from '@/lib/utils';
 import OperationProgress from '@/components/OperationProgress';
 
@@ -140,11 +143,14 @@ function normalizeProbePreview(raw: Record<string, unknown>): ProbePreview {
 type ProfileTab = 'resume' | 'targeting' | 'sources';
 
 export default function ProfileWorkspacePage() {
+  const { pushToast } = useToast();
   const [activeTab, setActiveTab] = useState<ProfileTab>('resume');
   const [profile, setProfile] = useState<CandidateProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [pdfMeta, setPdfMeta] = useState<{ exists: boolean; filename?: string; sizeBytes?: number; updatedAt?: string | null }>({ exists: false });
+  const [uploadingPdfVault, setUploadingPdfVault] = useState(false);
 
   // Resume upload/parse state
   const [resumeText, setResumeText] = useState('');
@@ -228,6 +234,12 @@ export default function ProfileWorkspacePage() {
         .then((data) => {
           if (data) hydrateFields(data, false);
         }),
+      fetch('/api/resume/file?meta=1')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((meta) => {
+          if (meta && typeof meta.exists === 'boolean') setPdfMeta(meta);
+        })
+        .catch(() => {}),
       loadSources(),
     ]).finally(() => setLoading(false));
   }, [loadSources]);
@@ -271,10 +283,14 @@ export default function ProfileWorkspacePage() {
       }
       if (data?.profile) hydrateFields(data.profile, false);
       else setHasUnsavedChanges(false);
-      setNotice({ ok: true, text: customNotice || 'Profile saved.' });
+      const okMsg = customNotice || 'Profile saved.';
+      setNotice({ ok: true, text: okMsg });
+      pushToast({ tone: 'success', message: okMsg });
       return true;
     } catch (e) {
-      setNotice({ ok: false, text: (e as Error).message || 'Could not save profile.' });
+      const errMsg = (e as Error).message || 'Could not save profile.';
+      setNotice({ ok: false, text: errMsg });
+      pushToast({ tone: 'error', message: errMsg });
       return false;
     } finally {
       setSaving(false);
@@ -901,13 +917,107 @@ export default function ProfileWorkspacePage() {
             </div>
 
             <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-3">
-              <div>
-                <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
-                  Application Autofill Details (private — used by Copy Autofill Packet)
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Fill once so Greenhouse / Lever / Ashby forms can be pasted cleanly without manual lookups.
-                </p>
+              {(() => {
+                const readiness = computeAutofillReadiness(profile, pdfMeta.exists);
+                return (
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                          Application Autofill Details (private — used by Copy Autofill Packet)
+                        </h3>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums border ${
+                            readiness.pct >= 90
+                              ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                              : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {readiness.pct}% ready ({readiness.readyCount}/{readiness.totalCount})
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {readiness.missingLabels.length > 0
+                          ? `Still missing: ${readiness.missingLabels.join(', ')}.`
+                          : 'All core ATS application fields + resume PDF are ready in 1 click.'}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Original Resume PDF Vault (<= 2 MB) */}
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs min-w-0">
+                  <div className="font-medium text-slate-900 dark:text-white">
+                    Original Resume PDF Vault (≤ 2 MB)
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {pdfMeta.exists
+                      ? `${pdfMeta.filename || 'resume.pdf'} · ${Math.max(1, Math.round((pdfMeta.sizeBytes || 0) / 1024))} KB stored privately in Neon`
+                      : 'Upload your final PDF once so every job drawer has 1-click Download Resume PDF.'}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <label className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploadingPdfVault ? 'Saving...' : pdfMeta.exists ? 'Replace PDF' : 'Save PDF to Vault'}
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      className="hidden"
+                      disabled={uploadingPdfVault}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setUploadingPdfVault(true);
+                        try {
+                          const fd = new FormData();
+                          fd.append('file', file);
+                          const res = await fetch('/api/resume/file', { method: 'POST', body: fd });
+                          const data = await res.json().catch(() => null);
+                          if (!res.ok || !data?.ok) {
+                            throw new Error(data?.error || 'Could not upload PDF to vault.');
+                          }
+                          setPdfMeta(data);
+                          setNotice({ ok: true, text: `Saved ${data.filename} to your private Resume PDF Vault.` });
+                          pushToast({ tone: 'success', title: 'PDF Vault updated', message: `${data.filename} ready for 1-click download.` });
+                        } catch (err) {
+                          const msg = (err as Error).message;
+                          setNotice({ ok: false, text: msg });
+                          pushToast({ tone: 'error', message: msg });
+                        } finally {
+                          setUploadingPdfVault(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  {pdfMeta.exists && (
+                    <>
+                      <a
+                        href="/api/resume/file"
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download
+                      </a>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await fetch('/api/resume/file', { method: 'DELETE' });
+                          if (res.ok) {
+                            setPdfMeta({ exists: false });
+                            pushToast({ tone: 'info', message: 'Removed PDF from vault.' });
+                          }
+                        }}
+                        className="p-1.5 rounded-md text-slate-400 hover:text-rose-500 cursor-pointer"
+                        aria-label="Remove stored PDF"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <input
@@ -1020,6 +1130,115 @@ export default function ProfileWorkspacePage() {
                   }}
                   className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
+              </div>
+
+              {/* Structured Work History Editor */}
+              <div className="pt-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Work History (optional — included in Copy Autofill Packet)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = [
+                        ...(profile.work_history || []),
+                        { company: '', title: '', start: '', end: '', current: false },
+                      ].slice(0, 10);
+                      setProfile({ ...profile, work_history: next });
+                      setHasUnsavedChanges(true);
+                    }}
+                    className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" /> Add Role
+                  </button>
+                </div>
+                {(profile.work_history || []).length > 0 && (
+                  <div className="space-y-2">
+                    {(profile.work_history || []).map((entry, idx) => (
+                      <div
+                        key={idx}
+                        className="animate-pop-in grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0B0F17] p-2.5"
+                      >
+                        <input
+                          type="text"
+                          placeholder="Company"
+                          value={entry.company}
+                          onChange={(e) => {
+                            const next = [...(profile.work_history || [])];
+                            next[idx] = { ...entry, company: e.target.value };
+                            setProfile({ ...profile, work_history: next });
+                            setHasUnsavedChanges(true);
+                          }}
+                          className="sm:col-span-3 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Role / Title"
+                          value={entry.title}
+                          onChange={(e) => {
+                            const next = [...(profile.work_history || [])];
+                            next[idx] = { ...entry, title: e.target.value };
+                            setProfile({ ...profile, work_history: next });
+                            setHasUnsavedChanges(true);
+                          }}
+                          className="sm:col-span-3 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Start (e.g. Aug 2026)"
+                          value={entry.start}
+                          onChange={(e) => {
+                            const next = [...(profile.work_history || [])];
+                            next[idx] = { ...entry, start: e.target.value };
+                            setProfile({ ...profile, work_history: next });
+                            setHasUnsavedChanges(true);
+                          }}
+                          className="sm:col-span-2 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          type="text"
+                          placeholder="End (or Present)"
+                          value={entry.current ? 'Present' : entry.end}
+                          disabled={Boolean(entry.current)}
+                          onChange={(e) => {
+                            const next = [...(profile.work_history || [])];
+                            next[idx] = { ...entry, end: e.target.value };
+                            setProfile({ ...profile, work_history: next });
+                            setHasUnsavedChanges(true);
+                          }}
+                          className="sm:col-span-2 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs disabled:opacity-60"
+                        />
+                        <label className="sm:col-span-1 flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(entry.current)}
+                            onChange={(e) => {
+                              const next = [...(profile.work_history || [])];
+                              next[idx] = { ...entry, current: e.target.checked };
+                              setProfile({ ...profile, work_history: next });
+                              setHasUnsavedChanges(true);
+                            }}
+                            className="accent-emerald-600"
+                          />
+                          Now
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (profile.work_history || []).filter((_, i) => i !== idx);
+                            setProfile({ ...profile, work_history: next });
+                            setHasUnsavedChanges(true);
+                          }}
+                          aria-label="Remove role"
+                          className="sm:col-span-1 p-1 text-slate-400 hover:text-rose-500 justify-self-end cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 

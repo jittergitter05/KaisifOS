@@ -206,6 +206,32 @@ export function listNeonResumes(limit?: number): Promise<NeonResumeVersion[] | n
 export function upsertNeonResume(record: Partial<NeonResumeVersion> & { id: string; label: string; rawText: string }): Promise<boolean>;
 export function deleteNeonResume(id: string): Promise<boolean>;
 
+export interface NeonResumeFileMeta {
+  exists: boolean;
+  filename?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  updatedAt?: string | null;
+}
+
+export interface NeonResumeFileRecord {
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  dataBase64: string;
+  updatedAt?: string | null;
+}
+
+export function saveNeonResumeFile(input: {
+  filename: string;
+  mimeType?: string;
+  sizeBytes: number;
+  dataBase64: string;
+}): Promise<boolean>;
+export function getNeonResumeFileMeta(): Promise<NeonResumeFileMeta | null>;
+export function getNeonResumeFile(): Promise<NeonResumeFileRecord | null>;
+export function deleteNeonResumeFile(): Promise<boolean>;
+
 export function checkNeonRateLimit(
   bucket: string,
   maxRequests: number,

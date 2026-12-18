@@ -91,9 +91,12 @@ bun run build       # Production Next.js build
 | :--- | :--- | :--- | :--- |
 | `DATABASE_URL` | Neon PostgreSQL connection string (primary persistent store) | **Recommended** | Google Sheets or local runtime JSON |
 | `OPENROUTER_API_KEY` | OpenRouter Free-Only Dynamic Model Engine (`$0` models only) | **Recommended** | Offline 4-Pillar Deterministic Rubric |
-| `ADMIN_USER` | Private workspace username | Production | Local operator mode if unset |
-| `ADMIN_PASS` | Private workspace password | Production | Local operator mode if unset |
+| `ADMIN_USER` | Private workspace username | Production | Fails closed in production if unset |
+| `ADMIN_PASS` | Private workspace password | Production | Fails closed in production if unset |
+| `SESSION_SECRET` | Optional dedicated HMAC cookie signing secret | Recommended | Derived from `ADMIN_PASS` |
 | `APP_URL` | Canonical production URL & OpenRouter Referer | Production | `https://kaisifos.local` |
+
+> **Forking this repo?** Read [`docs/FORK_AND_CONFIG_GUIDE.md`](docs/FORK_AND_CONFIG_GUIDE.md) for the exact split between committed template files (`config/site.ts`, `data/profile.example.json`) and private runtime state in Neon PostgreSQL.
 | `INGEST_WEBHOOK_SECRET` | Bearer secret for Gmail job-alert / reply forwarding | Optional | Same-origin browser session only |
 | `GOOGLE_SHEET_ID` | Optional Google Sheets mirror / history import source | Optional | Neon PostgreSQL primary store |
 | `GOOGLE_SERVICE_KEY_BASE64` | Google Cloud Service Account JSON/Base64 | Optional | Neon PostgreSQL primary store |

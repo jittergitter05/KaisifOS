@@ -13,8 +13,9 @@ import {
   getStorageHealthInfo,
 } from '@/lib/sheets';
 import { getCandidateProfileAsync } from '@/lib/profile';
-import { getNeonPipelineJobs } from '@/lib/neon-db.js';
+import { getNeonPipelineJobs, getNeonResumeFileMeta } from '@/lib/neon-db.js';
 import { computePipelineStats } from '@/lib/stats';
+import { buildInstanceConfigStatus } from '@/lib/env-status';
 import {
   getOpenRouterFreePoolSnapshot,
   probeOpenRouterFreePool,
@@ -33,12 +34,13 @@ export async function GET(req: NextRequest) {
 
   const runLiveProbe = req.nextUrl.searchParams.get('live') === '1';
 
-  const [stats, profile, managedSources, liveProbe, neonJobs] = await Promise.all([
+  const [stats, profile, managedSources, liveProbe, neonJobs, resumePdfMeta] = await Promise.all([
     getPublicStats(),
     getCandidateProfileAsync(),
     listCareerSources(),
     runLiveProbe ? probeOpenRouterFreePool() : Promise.resolve(null),
     isNeonPostgresConfigured() ? getNeonPipelineJobs({ includeRetryPending: true }) : Promise.resolve(null),
+    isNeonPostgresConfigured() ? getNeonResumeFileMeta() : Promise.resolve(null),
   ]);
   const unifiedStats = computePipelineStats(neonJobs || []);
 
@@ -211,8 +213,23 @@ export async function GET(req: NextRequest) {
     },
   ];
 
+  const instanceStatus = buildInstanceConfigStatus({
+    neonConfigured,
+    sheetsConfigured,
+    authConfigured,
+    openRouterConfigured,
+    ingestWebhookConfigured,
+    discordConfigured,
+    hasResumePdf: Boolean(resumePdfMeta?.exists),
+    activeSourcesCount,
+    healthySourcesCount,
+    profile,
+  });
+
   return NextResponse.json({
     timestamp: new Date().toISOString(),
+    instanceStatus,
+    resumePdfMeta: resumePdfMeta || { exists: false },
     authConfigured,
     neonConfigured,
     sheetsConfigured,
@@ -225,7 +242,11 @@ export async function GET(req: NextRequest) {
       configured: openRouterConfigured,
       strictlyFreeOnly: true,
       catalogueSize: openRouterSnapshot.cachedFreeModelCount,
-      lastSuccessModel: openRouterSnapshot.topModels?.[0] || null,
+      lastSuccessModel:
+        openRouterSnapshot.lastSuccessfulModel || openRouterSnapshot.topModels?.[0] || null,
+      telemetry: openRouterSnapshot.telemetry || [],
+      coolingDown: openRouterSnapshot.coolingDown || [],
+      lastRunAt: openRouterSnapshot.lastRunAt || null,
       liveProbe: liveProbe
         ? {
             ...liveProbe,

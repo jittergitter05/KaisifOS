@@ -6,6 +6,7 @@ const nextConfig = (phase) => ({
     process.env.NEXT_DIST_DIR ||
     (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
   poweredByHeader: false,
+  compress: true,
   reactStrictMode: true,
   images: {
     unoptimized: true,
@@ -18,6 +19,7 @@ const nextConfig = (phase) => ({
   },
   experimental: {
     serverComponentsExternalPackages: ['googleapis', 'pg', 'unpdf'],
+    optimizePackageImports: ['lucide-react'],
     cpus: 1,
     workerThreads: false,
   },

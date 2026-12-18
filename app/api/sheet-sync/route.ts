@@ -32,6 +32,7 @@ import {
 } from '@/lib/neon-db.js';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { deterministicEvaluateJob } from '@/lib/llm';
+import { extractSingleJobFromUrl } from '@/lib/career-scraper';
 import { computePipelineStats } from '@/lib/stats';
 import { buildCanonicalJobKey, detectSource, sanitizeHttpUrl } from '@/lib/utils';
 import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
@@ -273,6 +274,64 @@ export async function POST(request: NextRequest) {
         success: true,
         updatedCount,
         metricsVersion: currentMetricsVer,
+      });
+    }
+
+    if (body.action === 'sweep_closed_listings') {
+      const maxCheck = Math.min(16, Math.max(2, Number(body.maxCheck) || 12));
+      const jobsList = isNeonPostgresConfigured()
+        ? (await getNeonPipelineJobs({ includeRetryPending: true })) || []
+        : [];
+      const activeTargets = jobsList
+        .filter(
+          (j) =>
+            (j.status === 'NEW' || j.status === 'SHORTLISTED') &&
+            typeof j.url === 'string' &&
+            /^https?:\/\//i.test(j.url) &&
+            !/linkedin\.com|glassdoor\.|indeed\./i.test(j.url)
+        )
+        .slice(0, maxCheck);
+
+      let checked = 0;
+      let archived = 0;
+      const archivedTitles: string[] = [];
+
+      for (let i = 0; i < activeTargets.length; i += 4) {
+        const batch = activeTargets.slice(i, i + 4);
+        await Promise.all(
+          batch.map(async (job) => {
+            checked += 1;
+            try {
+              const res = await extractSingleJobFromUrl(job.url);
+              if (res?.closed) {
+                const ok = await updateNeonJobFields(
+                  { id: job.id, canonicalKey: job.canonicalKey },
+                  {
+                    status: 'REJECTED',
+                    score: 0,
+                    evaluationStatus: 'REJECTED_GATE',
+                    needsLlmRetry: false,
+                    reasons: res.error || 'Listing closed / removed (HTTP 404/410).',
+                  }
+                );
+                if (ok) {
+                  archived += 1;
+                  archivedTitles.push(`${job.company} — ${job.title}`);
+                }
+              }
+            } catch {
+              // Skip transient fetch errors during sweep
+            }
+          })
+        );
+      }
+
+      return NextResponse.json({
+        success: true,
+        ok: true,
+        checked,
+        archived,
+        archivedTitles,
       });
     }
 
