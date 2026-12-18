@@ -657,5 +657,24 @@ describe('E2E Audit Regression Suite', () => {
     expect(drawerSrc).toContain('handleCopyAutofillPacket');
     expect(drawerSrc).toContain('Copy Autofill');
     expect(drawerSrc).toContain('data.listingClosed');
+
+    // Verify normalizeCandidateProfile preserves all Application Autofill fields across DB round-trips
+    const roundTripped = normalizeCandidateProfile({
+      ...FORK_PROFILE_TEMPLATES.pm_growth,
+      first_name: 'Shaik Kaisif',
+      last_name: 'Basha',
+      phone: '+91 70759 00236',
+      country: 'India',
+      current_city: 'Hyderabad',
+      linkedin_url: 'https://www.linkedin.com/in/shaik-kaisif-basha/',
+      notice_period: 'Immediate Joiner',
+    });
+    expect(roundTripped.first_name).toBe('Shaik Kaisif');
+    expect(roundTripped.last_name).toBe('Basha');
+    expect(roundTripped.phone).toBe('+91 70759 00236');
+    expect(roundTripped.country).toBe('India');
+    expect(roundTripped.current_city).toBe('Hyderabad');
+    expect(roundTripped.linkedin_url).toBe('https://www.linkedin.com/in/shaik-kaisif-basha/');
+    expect(roundTripped.notice_period).toBe('Immediate Joiner');
   });
 });

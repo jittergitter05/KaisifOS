@@ -177,6 +177,29 @@ export function normalizeCandidateProfile(
     system_name: systemName,
     email: cleanOptionalStr(parsed.email, base.email, 160),
     portfolio: cleanOptionalStr(parsed.portfolio, base.portfolio, 240),
+    first_name: cleanOptionalStr(parsed.first_name, base.first_name || '', 80),
+    last_name: cleanOptionalStr(parsed.last_name, base.last_name || '', 80),
+    phone: cleanOptionalStr(parsed.phone, base.phone || '', 40),
+    country: cleanOptionalStr(parsed.country, base.country || '', 80),
+    current_city: cleanOptionalStr(parsed.current_city, base.current_city || '', 80),
+    linkedin_url: cleanOptionalStr(parsed.linkedin_url, base.linkedin_url || '', 300),
+    notice_period: cleanOptionalStr(parsed.notice_period, base.notice_period || '', 60),
+    current_ctc_lpa: cleanOptionalStr(parsed.current_ctc_lpa, base.current_ctc_lpa || '', 40),
+    current_company: cleanOptionalStr(parsed.current_company, base.current_company || '', 120),
+    current_designation: cleanOptionalStr(parsed.current_designation, base.current_designation || '', 120),
+    eeo_gender: cleanOptionalStr(parsed.eeo_gender, base.eeo_gender || '', 60),
+    work_history: Array.isArray(parsed.work_history)
+      ? parsed.work_history
+          .slice(0, 10)
+          .map((w) => ({
+            company: String(w?.company || '').trim().slice(0, 120),
+            title: String(w?.title || '').trim().slice(0, 120),
+            start: String(w?.start || '').trim().slice(0, 32),
+            end: String(w?.end || '').trim().slice(0, 32),
+            current: Boolean(w?.current),
+          }))
+          .filter((w) => w.company || w.title)
+      : base.work_history,
     target_roles: cleanArr(parsed.target_roles, base.target_roles),
     target_cities: cleanArr(parsed.target_cities, base.target_cities),
     open_to_relocation: openToRelocation,
