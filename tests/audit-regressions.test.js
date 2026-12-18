@@ -757,5 +757,11 @@ describe('E2E Audit Regression Suite', () => {
     expect(fs.existsSync(path.join(process.cwd(), 'scripts/sweep-links.js'))).toBe(true);
     expect(fs.existsSync(path.join(process.cwd(), 'docs/FORK_AND_CONFIG_GUIDE.md'))).toBe(true);
     expect(fs.existsSync(path.join(process.cwd(), 'app/api/resume/file/route.ts'))).toBe(true);
+
+    // Prevent getNeonPool typo regression and template overwriting live profile on transient DB error
+    const neonSrc = fs.readFileSync(path.join(process.cwd(), 'lib/neon-db.js'), 'utf8');
+    expect(neonSrc).not.toContain('getNeonPool(');
+    const profileSrc = fs.readFileSync(path.join(process.cwd(), 'lib/profile.ts'), 'utf8');
+    expect(profileSrc).toContain('isTemplateProfileName');
   });
 });

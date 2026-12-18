@@ -52,6 +52,11 @@ interface CloudProfileCache {
 let cloudProfileCache: CloudProfileCache | null = null;
 const CLOUD_PROFILE_TTL_MS = 5000;
 
+function isTemplateProfileName(name: string | undefined): boolean {
+  const n = String(name || '').trim().toLowerCase();
+  return !n || n === 'candidate name' || n === 'your name' || n === 'demo user';
+}
+
 export function normalizeCandidateProfile(
   raw: Partial<CandidateProfile> | null | undefined,
   fallback: CandidateProfile = FORK_PROFILE_TEMPLATES.pm_growth
@@ -303,12 +308,13 @@ export async function getCandidateProfileAsync(options?: {
         cloudProfileCache = { profile: normalized, fetchedAt: now };
         writeRuntimeJsonFile('profile.json', normalized);
         return normalized;
-      } else {
-        // Seed Neon with local profile on first boot
+      } else if (!isTemplateProfileName(localProfile.name)) {
+        // Seed Neon on true empty first boot ONLY when localProfile is a real user profile (never overwrite with template defaults!)
         await writeNeonCandidateProfile(localProfile);
         cloudProfileCache = { profile: localProfile, fetchedAt: now };
         return localProfile;
       }
+      return localProfile;
     } catch (err) {
       console.warn('[Profile] Neon Postgres profile read fell back:', (err as Error).message);
     }

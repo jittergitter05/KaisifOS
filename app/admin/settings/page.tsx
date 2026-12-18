@@ -130,8 +130,8 @@ export default function SettingsPage() {
         window.location.href = '/login';
         return;
       }
-      const data = await res.json();
-      if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (res.ok && data) {
         setAudit(data);
         if (liveProbe && data.openRouter?.liveProbe) {
           const p = data.openRouter.liveProbe;

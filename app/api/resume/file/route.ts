@@ -41,8 +41,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ exists: false, storageUnavailable: true });
   }
   if (req.nextUrl.searchParams.get('meta') === '1') {
-    const meta = await getNeonResumeFileMeta();
-    return NextResponse.json(meta || { exists: false });
+    try {
+      const meta = await getNeonResumeFileMeta();
+      return NextResponse.json(meta || { exists: false });
+    } catch {
+      return NextResponse.json({ exists: false });
+    }
   }
 
   try {
