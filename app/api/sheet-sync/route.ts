@@ -221,46 +221,53 @@ export async function POST(request: NextRequest) {
       let updatedCount = 0;
       const badPlaceholderRe = /\[Hiring Manager|\[Your Name|\[Candidate|\[Recruiter|\bNothing\b|\.\.|I was impressed by your/i;
       const hasLiteralNothingRe = /\bNothing\b/;
-      for (const job of jobsList) {
-        if (job.status === 'REJECTED') continue;
+      const candidates = jobsList.filter((job) => {
+        if (job.status === 'REJECTED') return false;
         const combined = `${job.dm || ''} ${job.emailDraft || ''} ${job.resumeAngle || ''} ${job.reasons || ''}`;
         const hasPlaceholder =
           /\[Hiring Manager|\[Your Name|\[Candidate|\[Recruiter|\.\.|I was impressed by your/i.test(combined) ||
           hasLiteralNothingRe.test(combined);
         const versionMismatch = Boolean(job.metricsVersion && job.metricsVersion !== currentMetricsVer);
         const legacyUnversioned = !job.metricsVersion;
-        if (!hasPlaceholder && !versionMismatch && !legacyUnversioned) continue;
-
-        const fresh = deterministicEvaluateJob(
-          {
-            title: job.title,
-            company: job.company,
-            location: job.location,
-            salary: job.salary,
-            description: job.descriptionSnippet || `${job.title} at ${job.company}`,
-          },
-          profile
+        return hasPlaceholder || versionMismatch || legacyUnversioned;
+      });
+      // Bounded parallel batches (4 at a time) for ~3-4x faster regeneration on serverless Neon
+      for (let i = 0; i < candidates.length; i += 4) {
+        const batch = candidates.slice(i, i + 4);
+        const results = await Promise.all(
+          batch.map(async (job) => {
+            const fresh = deterministicEvaluateJob(
+              {
+                title: job.title,
+                company: job.company,
+                location: job.location,
+                salary: job.salary,
+                description: job.descriptionSnippet || `${job.title} at ${job.company}`,
+              },
+              profile
+            );
+            const existingReasons = String(job.reasons || '').trim();
+            const keepExistingReasons =
+              existingReasons.length > 0 &&
+              !badPlaceholderRe.test(existingReasons) &&
+              !hasLiteralNothingRe.test(existingReasons);
+            const formattedEmailDraft = fresh.cold_email_body
+              ? `Subject: ${fresh.cold_email_subject}\n\n${fresh.cold_email_body}`
+              : '';
+            return updateNeonJobFields(
+              { id: job.id, canonicalKey: job.canonicalKey },
+              {
+                dm: fresh.dm_draft,
+                emailDraft: formattedEmailDraft,
+                resumeAngle: fresh.resume_angle,
+                reasons: keepExistingReasons ? existingReasons : fresh.match_reasons.join(' | '),
+                applyKit: null,
+                metricsVersion: currentMetricsVer,
+              }
+            );
+          })
         );
-        const existingReasons = String(job.reasons || '').trim();
-        const keepExistingReasons =
-          existingReasons.length > 0 &&
-          !badPlaceholderRe.test(existingReasons) &&
-          !hasLiteralNothingRe.test(existingReasons);
-        const formattedEmailDraft = fresh.cold_email_body
-          ? `Subject: ${fresh.cold_email_subject}\n\n${fresh.cold_email_body}`
-          : '';
-        const ok = await updateNeonJobFields(
-          { id: job.id, canonicalKey: job.canonicalKey },
-          {
-            dm: fresh.dm_draft,
-            emailDraft: formattedEmailDraft,
-            resumeAngle: fresh.resume_angle,
-            reasons: keepExistingReasons ? existingReasons : fresh.match_reasons.join(' | '),
-            applyKit: null,
-            metricsVersion: currentMetricsVer,
-          }
-        );
-        if (ok) updatedCount += 1;
+        updatedCount += results.filter(Boolean).length;
       }
       return NextResponse.json({
         success: true,

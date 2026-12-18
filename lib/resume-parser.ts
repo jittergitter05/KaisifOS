@@ -1133,6 +1133,13 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
 
   const out: string[] = [];
   const seen = new Set<string>();
+  const skillAliasCanonical = (label: string): string => {
+    const l = label.toLowerCase().trim();
+    if (/^(?:google analytics\s*4(?:\s*\(ga4\))?|ga4)$/.test(l)) return 'ga4';
+    if (/^(?:google search console|gsc)$/.test(l)) return 'google search console';
+    if (/^notion(?:\s+workspace\s+design)?$/.test(l)) return 'notion';
+    return l;
+  };
 
   for (const chunk of rawChunks) {
     const stripped = chunk
@@ -1184,7 +1191,7 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
         : [token];
 
       for (const item of expanded) {
-        const lower = item.toLowerCase();
+        const lower = skillAliasCanonical(item);
         if (!seen.has(lower)) {
           seen.add(lower);
           out.push(item);
