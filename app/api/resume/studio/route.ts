@@ -17,6 +17,7 @@ import {
 import {
   deterministicParseResumeText,
   extractTextFromPdfBufferAsync,
+  extractUriLinksFromPdfBuffer,
   fetchGoogleDriveResume,
   isReadableResumeText,
   normalizeExtractedResumeText,
@@ -32,7 +33,7 @@ import {
   saveResumeVersion,
   type SavedResumeVersion,
 } from '@/lib/resume-store';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { redactSecrets } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`resume:studio:${ip}`, 20, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`resume:studio:${ip}`, 20, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },
@@ -126,6 +127,7 @@ export async function POST(req: NextRequest) {
     // 1. Handle JSON control actions (compare / reaudit) or JSON resume inputs (driveUrl / rawText)
     let sourceChannel: 'pdf_upload' | 'google_drive' | 'raw_text' = 'raw_text';
     let rawText = '';
+    let embeddedLinks: string[] = [];
     let label = '';
     let compareWithId = '';
     let saveVersion = true;
@@ -169,6 +171,13 @@ export async function POST(req: NextRequest) {
       }
 
       sourceChannel = 'pdf_upload';
+      if (actualPdf) {
+        try {
+          embeddedLinks = extractUriLinksFromPdfBuffer(buffer);
+        } catch {
+          embeddedLinks = [];
+        }
+      }
       const extractedRaw = actualPdf
         ? await extractTextFromPdfBufferAsync(buffer)
         : buffer.toString('utf8').slice(0, 100000);
@@ -220,22 +229,32 @@ export async function POST(req: NextRequest) {
         if (!id) {
           return NextResponse.json({ error: 'Provide a resume id to re-audit.' }, { status: 400 });
         }
-        const [saved, trackedJobs] = await Promise.all([
+        const [saved, trackedJobs, currentProfile] = await Promise.all([
           listSavedResumes(),
           loadTrackedJobsFast(),
+          getCandidateProfileAsync(),
         ]);
         const existing = saved.find((r) => r.id === id);
         if (!existing) {
           return NextResponse.json({ error: 'Saved resume version not found.' }, { status: 404 });
         }
+        const cleanedRawText = normalizeExtractedResumeText(existing.rawText || '');
+        const existingLinks = existing.parsed?.portfolio ? [existing.parsed.portfolio] : [];
+        const reparsed = deterministicParseResumeText(
+          cleanedRawText,
+          currentProfile,
+          existingLinks
+        );
         const freshAudit = await analyzeResumeIntelligence({
-          rawText: existing.rawText,
-          parsed: existing.parsed,
+          rawText: cleanedRawText,
+          parsed: reparsed.parsed,
           trackedJobs,
           totalBudgetMs: Math.max(2500, 7200 - (Date.now() - routeStart)),
         });
         const updatedRecord: SavedResumeVersion = {
           ...existing,
+          rawText: cleanedRawText.slice(0, 60000),
+          parsed: reparsed.parsed,
           audit: freshAudit,
           overallScore: freshAudit.overallScore,
           updatedAt: new Date().toISOString(),
@@ -263,9 +282,19 @@ export async function POST(req: NextRequest) {
         sourceChannel = 'google_drive';
         try {
           const drivePayload = await fetchGoogleDriveResume(driveUrl);
-          rawText = drivePayload.buffer
-            ? await extractTextFromPdfBufferAsync(drivePayload.buffer)
-            : drivePayload.text || '';
+          if (drivePayload.buffer) {
+            try {
+              embeddedLinks = extractUriLinksFromPdfBuffer(drivePayload.buffer);
+            } catch {
+              embeddedLinks = [];
+            }
+            rawText = await extractTextFromPdfBufferAsync(drivePayload.buffer);
+          } else {
+            rawText = drivePayload.text || '';
+          }
+          if (Array.isArray(drivePayload.links) && drivePayload.links.length > 0) {
+            embeddedLinks = Array.from(new Set([...embeddedLinks, ...drivePayload.links]));
+          }
         } catch (driveErr) {
           throw new ResumeInputError((driveErr as Error).message, 400);
         }
@@ -297,7 +326,7 @@ export async function POST(req: NextRequest) {
 
     // Extract structured profile fields deterministically (<5ms) and dedicate the full fast OpenRouter budget
     // to a single high-signal recruiter audit (eliminating concurrent free-tier 429s and Vercel 504 timeouts).
-    const baseline = deterministicParseResumeText(rawText, currentProfile);
+    const baseline = deterministicParseResumeText(rawText, currentProfile, embeddedLinks);
     const audit = await analyzeResumeIntelligence({
       rawText,
       parsed: baseline.parsed,
@@ -363,7 +392,7 @@ export async function DELETE(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`resume:studio:delete:${ip}`, 30, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`resume:studio:delete:${ip}`, 30, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },

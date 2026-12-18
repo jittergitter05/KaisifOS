@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth';
 import { probeCareerSourceUrl } from '@/lib/career-sources';
 import { isNeonPostgresConfigured, updateNeonCareerSourceHealth } from '@/lib/neon-db.js';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`sources:probe:${ip}`, 30, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`sources:probe:${ip}`, 30, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Probe rate limit reached. Retry in ${limit.retryAfterSeconds}s.` },

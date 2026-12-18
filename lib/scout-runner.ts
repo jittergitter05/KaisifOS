@@ -1050,7 +1050,11 @@ export async function executeLiveScoutRun(options?: {
     timedFetch(
       'Managed Career Pages',
       async () => {
-        const res = await scanManagedCareerSources({ maxSources: 24 });
+        const res = await scanManagedCareerSources({
+          maxSources: 24,
+          preferredCities: profile.target_cities,
+          targetRoles: profile.target_roles,
+        });
         return {
           jobs: res.jobs,
           failedBoards: res.failedSources,

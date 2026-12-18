@@ -464,7 +464,7 @@ export function sanitizeProofMetrics(raw: unknown): string[] {
     const text = String(item ?? '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 200);
+      .slice(0, 380);
     if (!text || text.length < 4) continue;
     if (PLACEHOLDER_PROOF_METRIC_RE.test(text)) continue;
     const key = text.toLowerCase();

@@ -323,32 +323,43 @@ export default function ResumeStudioPage() {
       const currentProfile = currentRes.ok ? await currentRes.json() : {};
       const p = activeResume.parsed;
 
-      const syncedSkills = Array.isArray(p.skills) ? p.skills : [];
-      const syncedMetrics = Array.isArray(p.key_metrics) ? p.key_metrics : [];
-      const syncedRoles =
-        Array.isArray(p.target_roles) && p.target_roles.length > 0
-          ? p.target_roles
-          : currentProfile.target_roles;
+      const syncedSkills =
+        Array.isArray(p.skills) && p.skills.length > 0
+          ? p.skills
+          : Array.isArray(currentProfile.skills)
+          ? currentProfile.skills
+          : [];
+      const syncedMetrics =
+        Array.isArray(p.key_metrics) && p.key_metrics.length > 0
+          ? p.key_metrics
+          : Array.isArray(currentProfile.key_metrics)
+          ? currentProfile.key_metrics
+          : [];
+      const parsedPortfolio = typeof p.portfolio === 'string' ? p.portfolio.trim() : '';
 
       const merged = {
         ...currentProfile,
         name: p.name || currentProfile.name,
         email: typeof p.email === 'string' && p.email ? p.email : currentProfile.email,
-        portfolio: typeof p.portfolio === 'string' ? p.portfolio : '',
+        portfolio: parsedPortfolio || currentProfile.portfolio || '',
         experience_years:
           typeof p.experience_years === 'number'
             ? p.experience_years
             : currentProfile.experience_years,
         experience_level: p.experience_level || currentProfile.experience_level,
-        target_roles: syncedRoles,
+        // Preserve curated targeting preferences (roles, cities, salary floors) from Profile
+        target_roles:
+          Array.isArray(currentProfile.target_roles) && currentProfile.target_roles.length > 0
+            ? currentProfile.target_roles
+            : p.target_roles || [],
         skills: syncedSkills,
         key_metrics: syncedMetrics,
         target_cities:
-          Array.isArray(p.target_cities) && p.target_cities.length > 0
-            ? p.target_cities
-            : currentProfile.target_cities,
-        min_salary_lpa: p.min_salary_lpa || currentProfile.min_salary_lpa,
-        min_salary_usd_annual: p.min_salary_usd_annual || currentProfile.min_salary_usd_annual,
+          Array.isArray(currentProfile.target_cities) && currentProfile.target_cities.length > 0
+            ? currentProfile.target_cities
+            : p.target_cities || [],
+        min_salary_lpa: currentProfile.min_salary_lpa || p.min_salary_lpa,
+        min_salary_usd_annual: currentProfile.min_salary_usd_annual || p.min_salary_usd_annual,
       };
 
       const saveRes = await fetch('/api/profile', {
@@ -363,7 +374,7 @@ export default function ResumeStudioPage() {
       }
       setBanner({
         type: 'ok',
-        text: `Synced "${activeResume.label}" to your active Profile (${syncedMetrics.length} proof metrics · ${syncedSkills.length} core skills · ${syncedRoles.length} target roles).`,
+        text: `Synced "${activeResume.label}" to your active Profile (${syncedMetrics.length} proof metrics · ${syncedSkills.length} core skills · ${merged.target_roles.length} target roles).`,
       });
     } catch {
       setBanner({ type: 'err', text: 'Network error while syncing to Profile.' });

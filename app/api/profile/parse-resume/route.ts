@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { parseResumeInput, ResumeInputError } from '@/lib/resume-parser';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { redactSecrets } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`profile:parse-resume:${ip}`, 15, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`profile:parse-resume:${ip}`, 15, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },

@@ -13,7 +13,7 @@ import {
   listCareerSources,
   saveCareerSource,
 } from '@/lib/career-sources';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`sources:write:${ip}`, 60, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`sources:write:${ip}`, 60, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit reached. Retry in ${limit.retryAfterSeconds}s.` },

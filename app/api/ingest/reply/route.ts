@@ -7,7 +7,7 @@ import {
   LOCKED_COOKIE_NAME,
   readAuthTokenFromCookies,
 } from '@/lib/auth';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import {
   getNeonAppliedJobs,
   isCloudSheetsConfigured,
@@ -157,7 +157,7 @@ async function sendDiscordReplyNotification(payload: {
 
 export async function GET(request: NextRequest) {
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`ingest-reply:get:${ip}`, 60, 60_000);
+  const limit = await checkRateLimitAsync(`ingest-reply:get:${ip}`, 60, 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded.' },
@@ -187,7 +187,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`ingest-reply:post:${ip}`, 60, 60_000);
+  const limit = await checkRateLimitAsync(`ingest-reply:post:${ip}`, 60, 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded for reply ingestion endpoint.' },

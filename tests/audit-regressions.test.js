@@ -503,4 +503,97 @@ describe('E2E Audit Regression Suite', () => {
     expect(drawerUi).toContain('buildPeopleSearchLinks');
     expect(drawerUi).toContain('job.applyKit');
   });
+
+  it('Round-2: parses Google Docs ● bullets, soft wraps, clean SKILLS & CERTIFICATIONS, embedded links, and safe relocation default', async () => {
+    const sampleDoc = [
+      'SHAIK KAISIF BASHA',
+      'Hyderabad, Telangana (Open to Global Remote) | shaikkaisifbasha04@gmail.com',
+      'LinkedIn Profile | Web Portfolio',
+      'SUMMARY',
+      'AI-native generalist moving into product management. Built a 15,000-member community funnel in Excel and verified 400+ candidate records.',
+      'WORK EXPERIENCE',
+      "Founder's Office Associate — HireVeda | Full-time | Aug 2026 – Oct 2026",
+      'Tools: OpenCode AI, Excel/Sheets, Canva',
+      '● Community Funnel & Engagement Tracking: Managed content calendars and distribution across 16 WhatsApp communities and',
+      'groups (~15,000 members), building a master Excel/Sheets dashboard to track weekly member bounds, landing conversion rates, and daily churn alerts.',
+      '● AI-Assisted Data Enrichment: Replaced manual lookups across 400+ candidate database records by setting up an AI-driven research and',
+      'matching workflow—iteratively refining outputs and cross-verifying profiles against CVs and LinkedIn to deliver ~200 verified candidate records.',
+      '● Case Study & Policy Structuring: Collaborated with leadership to structure executive search case study decks around clear problem-to-outcome narratives.',
+      '● Alumni Database Verification: Led a student team to clean, verify, and consolidate legacy spreadsheets in Microsoft Excel into a structured digital database of 2,000+ alumni contacts to power reunion outreach.',
+      '● Serverless E-Commerce Sync (TallyPipe): Prototyped and stress-tested a serverless Cloudflare Workers webhook integration using AI-assisted development to format Shopify order data for TallyPrime accounting workflows across a 72-hour stability test.',
+      'SKILLS & CERTIFICATIONS',
+      '* Product & Growth Execution: AI-Native Build (OpenCode, Cursor, Google AI Studio — brief to working prototype), Funnel & Drop-off Analysis, Product Positioning, SEO & Content Operations, Notion Workspace Design, Webflow, Canva.',
+      '* Product: Problem Framing, Scoping & Prioritisation, Launch & Iteration, Feedback Triage, Product Teardowns.',
+      '* Data & Operations: Advanced Excel & Google Sheets (Dashboards, Formulas, Data Cleaning), SQL (foundational), Google Analytics 4 (GA4), Google Search Console, Foundational Python (via Coursera).',
+      '* Certifications: Google Advanced Data Analytics Professional Certificate (Coursera)',
+      'EDUCATION',
+      'RGUKT RK Valley — B.Tech Mechanical Engineering (Jan 2021 – May 2026) | CGPA: 7.62 / 10.0',
+    ].join('\n');
+
+    const parsed = deterministicParseResumeText(
+      sampleDoc,
+      FORK_PROFILE_TEMPLATES.pm_growth,
+      ['https://www.linkedin.com/in/example', 'https://portjitterglitter.vercel.app/']
+    );
+
+    expect(parsed.parsed.portfolio).toBe('https://portjitterglitter.vercel.app/');
+    expect(parsed.parsed.open_to_relocation).toBe(false);
+    expect(parsed.parsed.key_metrics.length).toBeGreaterThanOrEqual(4);
+    expect(parsed.parsed.key_metrics.some((m) => m.includes('15,000 members'))).toBe(true);
+    expect(parsed.parsed.key_metrics.some((m) => m.includes('400+ candidate database records'))).toBe(true);
+    expect(parsed.parsed.key_metrics.some((m) => m.includes('2,000+ alumni contacts'))).toBe(true);
+    expect(parsed.parsed.key_metrics.some((m) => m.includes('72-hour stability test'))).toBe(true);
+    expect(parsed.parsed.key_metrics.every((m) => !m.startsWith('AI-native generalist'))).toBe(true);
+
+    // Skills must be clean — no heading leakage, paren fragments, trailing dots, or cert blurbs
+    for (const bad of ['& CERTIFICATIONS', 'Formulas', 'Data Cleaning)', 'Canva.', 'Product Teardowns.', 'Foundational Python (via Coursera).']) {
+      expect(parsed.parsed.skills).not.toContain(bad);
+    }
+    expect(parsed.parsed.skills).toContain('Excel');
+    expect(parsed.parsed.skills).toContain('Google Sheets');
+    expect(parsed.parsed.skills).toContain('Canva');
+    expect(parsed.parsed.skills).toContain('SQL');
+    expect(parsed.parsed.skills).toContain('Python');
+
+    const intel = await analyzeResumeIntelligence({
+      rawText: sampleDoc,
+      parsed: parsed.parsed,
+      skipLlm: true,
+    });
+    expect(intel.bulletCount).toBeGreaterThanOrEqual(5);
+    expect(intel.quantifiedBulletCount).toBeGreaterThanOrEqual(4);
+    expect(intel.presentKeywords).not.toContain('Cloud / DevOps (AWS, GCP, Docker)');
+    expect(
+      intel.verifiedWeaknesses.some((w) => /no portfolio, github, or linkedin/i.test(w.title || w.detail || ''))
+    ).toBe(false);
+    expect(
+      intel.bulletRewrites.every((r) => !/Owned and delivered case Study/i.test(r.suggestedRewrite) || r.suggestedRewrite.includes('Case Study'))
+    ).toBe(true);
+  });
+
+  it('Round-2: guards scout.js drift, profile review safety, candidate POV, and logout storage preservation', () => {
+    const scoutSrc = fs.readFileSync(path.join(process.cwd(), 'scripts/scout.js'), 'utf8');
+    expect(scoutSrc).not.toContain("|| 'verified product & growth metrics'");
+    expect(scoutSrc).not.toContain("|| 'end-to-end execution velocity'");
+    expect(scoutSrc).not.toContain("greenhouse: ['razorpay', 'postman'");
+    expect(scoutSrc).not.toContain('if (localProfile.open_to_relocation === false && cloudProfile.open_to_relocation === true)');
+
+    const profileUi = fs.readFileSync(path.join(process.cwd(), 'app/admin/profile/page.tsx'), 'utf8');
+    expect(profileUi).toContain('applyCities: false');
+    expect(profileUi).toContain('applySalary: false');
+    expect(profileUi).toContain('wouldDropPortfolio');
+    expect(profileUi).not.toContain('if (wouldDropMetrics || wouldDropSkills) {');
+
+    const llmSrc = fs.readFileSync(path.join(process.cwd(), 'lib/llm.ts'), 'utf8');
+    expect(llmSrc).toContain('CANDIDATE POV RULE');
+    expect(llmSrc).toContain('isInvertedRecruiterPov');
+
+    const logoutSrc = fs.readFileSync(path.join(process.cwd(), 'app/api/auth/logout/route.ts'), 'utf8');
+    expect(logoutSrc).toContain('\'"cookies"\'');
+    expect(logoutSrc).not.toContain('"storage"');
+
+    const neonSrc = fs.readFileSync(path.join(process.cwd(), 'lib/neon-db.js'), 'utf8');
+    expect(neonSrc).toContain('OUTREACH_DRAFTED: 2');
+    expect(neonSrc).toContain('GHOSTED: 3');
+  });
 });

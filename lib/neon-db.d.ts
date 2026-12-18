@@ -149,7 +149,7 @@ export function updateNeonJobFields(
     jdClauses?: JdClauses;
     subscores?: Record<string, unknown>;
     appliedAt?: string | null;
-    applyKit?: Record<string, unknown>;
+    applyKit?: Record<string, unknown> | null;
     metricsVersion?: string;
   }
 ): Promise<boolean>;

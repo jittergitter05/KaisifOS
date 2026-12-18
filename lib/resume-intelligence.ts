@@ -2,6 +2,7 @@ import { callOpenRouterFreeJson } from './openrouter-free.js';
 import { extractJdClauses } from './jd-extractor.js';
 import {
   normalizeExtractedResumeText,
+  reflowBulletParagraphs,
   type ParsedResumeParameters,
 } from './resume-parser';
 import type { StoredJobRecord } from './sheets';
@@ -336,8 +337,8 @@ const SKILL_CATALOG: SkillDefinition[] = [
   {
     name: 'Cloud / DevOps (AWS, GCP, Docker)',
     category: 'Engineering',
-    aliases: ['aws', 'gcp', 'google cloud', 'azure', 'docker', 'kubernetes', 'cloudflare', 'vercel', 'ci/cd', 'github actions'],
-    placementTip: 'Cite deployments, CI/CD pipelines, or zero-downtime infra you configured.',
+    aliases: ['aws', 'gcp', 'google cloud', 'azure', 'docker', 'kubernetes', 'terraform'],
+    placementTip: 'Cite deployments, infrastructure automation, or zero-downtime systems you configured.',
   },
   {
     name: 'Git / GitHub',
@@ -658,30 +659,36 @@ function detectSkillsInCorpus(corpus: string): string[] {
 }
 
 const QUANTIFIED_PATTERN =
-  /(?:~?\d[\d,.]*\s*(?:%|x|\+|k\b|m\b|lpa|arr|mrr|dau|mau|users|customers|leads|visits|views|alumni|hours|hrs|days|ms\b|s\b|weeks|months|queries|tickets|apps|clients))|(?:(?:\$|₹|€|£)\s*\d[\d,.]*)/i;
+  /(?:~?\d[\d,.]*\s*(?:%|x\b|\+|k\b|m\b|lpa|arr|mrr|dau|mau|wau|users?|customers?|leads?|visits?|views?|members?|communities|groups?|records?|contacts?|candidates?|alumni|events?|teams?|hours?|hrs?|days?|ms\b|s\b|weeks?|months?|queries|tickets|apps|clients?))|(?:(?:\$|₹|€|£)\s*\d[\d,.]*)|(?:\b\d+-hour\s+(?:stability|uptime|load|stress)\b)/i;
 
 const STRONG_VERB_PATTERN =
-  /^(?:led|built|shipped|launched|scaled|grew|drove|increased|reduced|cut|improved|engineered|architected|designed|automated|generated|achieved|owned|delivered|accelerated|converted|optimized|spearheaded|established|created|orchestrated|analyzed|identified|diagnosed|streamlined|migrated|integrated)\b/i;
+  /^(?:led|built|shipped|launched|scaled|grew|drove|increased|reduced|cut|improved|engineered|architected|designed|automated|generated|achieved|owned|delivered|accelerated|converted|optimized|spearheaded|established|created|orchestrated|analyzed|identified|diagnosed|streamlined|migrated|integrated|managed|replaced|prototyped|evaluate[sd]?)\b/i;
 
 const WEAK_OPENER_PATTERN =
   /^(?:responsible for|helped(?: with| to)?|worked on|assisted(?: with| in)?|participated in|tasked with|involved in|supported|handled|did|made|used|familiar with)\b/i;
 
 function extractResumeBullets(rawText: string): string[] {
-  const lines = rawText
-    .replace(/\r\n/g, '\n')
+  const reflowed = reflowBulletParagraphs(rawText);
+  const lines = reflowed
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
 
   const bullets: string[] = [];
   for (const line of lines) {
-    const isExplicitBullet = /^[-•*▪‣◦►–—]\s+/.test(line);
-    const cleaned = line.replace(/^[-•*▪‣◦►–—\d.)\s]+/, '').trim();
-    if (cleaned.length < 28 || cleaned.length > 260) continue;
+    const isExplicitBullet = /^[-•*▪‣◦●►–—]\s+/.test(line);
+    const cleaned = line.replace(/^[-•*▪‣◦●►–—\d.)\s]+/, '').trim();
+    if (cleaned.length < 28 || cleaned.length > 420) continue;
     if (/@|https?:\/\/|linkedin\.com|github\.com/i.test(cleaned) && !isExplicitBullet) continue;
-    if (/^(education|experience|skills|projects|summary|certifications|awards|languages|contact)\b/i.test(cleaned)) {
+    if (
+      /^(?:education|experience|work experience|skills|projects|summary|certifications?|awards|languages|contact|tools)\b\s*[:\-–]?/i.test(
+        cleaned
+      ) &&
+      !isExplicitBullet
+    ) {
       continue;
     }
+    if (/^certifications?\s*:/i.test(cleaned)) continue;
     if (
       isExplicitBullet ||
       STRONG_VERB_PATTERN.test(cleaned) ||
@@ -694,18 +701,30 @@ function extractResumeBullets(rawText: string): string[] {
   return Array.from(new Set(bullets)).slice(0, 35);
 }
 
+function smartLowerFirst(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return '';
+  // Preserve acronyms (AI, SEO, GA4, API) and multi-word title-cased headings like "Case Study:" or "Noted AI Launch Website:"
+  if (/^[A-Z]{2,}/.test(trimmed)) return trimmed;
+  if (/^[A-Z][a-zA-Z0-9&'-]*(?:\s+(?:[A-Z][a-zA-Z0-9&'-]*|&)){1,6}\s*:/.test(trimmed)) {
+    return trimmed;
+  }
+  return trimmed.charAt(0).toLowerCase() + trimmed.slice(1);
+}
+
 function buildDeterministicBulletRewrite(original: string, issue: string): string {
-  const cleaned = original.replace(/^[-•*▪‣◦]+\s*/, '').trim();
+  const cleaned = original.replace(/^[-•*▪‣◦●►]+\s*/, '').trim();
   const strippedWeak = cleaned.replace(WEAK_OPENER_PATTERN, '').trim();
   const coreClause = strippedWeak.length >= 12 ? strippedWeak : cleaned;
+  const noTrailingPeriod = coreClause.replace(/\.$/, '');
   if (/missing quantified/i.test(issue)) {
-    const startsStrong = STRONG_VERB_PATTERN.test(coreClause);
+    const startsStrong = STRONG_VERB_PATTERN.test(noTrailingPeriod);
     const lead = startsStrong
-      ? coreClause.replace(/\.$/, '')
-      : `Owned and delivered ${coreClause.charAt(0).toLowerCase() + coreClause.slice(1).replace(/\.$/, '')}`;
+      ? noTrailingPeriod
+      : `Owned and delivered ${smartLowerFirst(noTrailingPeriod)}`;
     return `${lead}, driving [X% / N users / X hrs saved] measurable impact.`;
   }
-  return `Owned and executed ${coreClause.charAt(0).toLowerCase() + coreClause.slice(1).replace(/\.$/, '')}, resulting in [concrete metric/outcome].`;
+  return `Owned and executed ${smartLowerFirst(noTrailingPeriod)}, resulting in [concrete metric/outcome].`;
 }
 
 /**
@@ -741,7 +760,9 @@ export async function analyzeResumeIntelligence(options: {
     .map((s) => s.label);
 
   const hasEmail = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(rawText);
-  const hasLink = /(?:https?:\/\/|github\.com|linkedin\.com|vercel\.app|notion\.site|behance\.net)/i.test(rawText);
+  const hasLink =
+    Boolean(parsed.portfolio && /^https?:\/\//i.test(parsed.portfolio)) ||
+    /(?:https?:\/\/|github\.com|linkedin\.com|vercel\.app|notion\.site|behance\.net)/i.test(rawText);
 
   const bullets = extractResumeBullets(rawText);
   const bulletCount = bullets.length;

@@ -12,7 +12,7 @@ import {
   importJobHistoryRecordsToNeon,
   HistoryImportRecord,
 } from '@/lib/sheets';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`migrate:history:${ip}`, 10, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`migrate:history:${ip}`, 10, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },

@@ -85,6 +85,7 @@ export default async function Home() {
           <ThemeToggle />
           <Link
             href="/admin/tracker"
+            prefetch={false}
             className="px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md transition-colors whitespace-nowrap shrink-0"
           >
             Open Workspace
@@ -136,6 +137,7 @@ export default async function Home() {
                   </a>
                   <Link
                     href="/admin/tracker"
+                    prefetch={false}
                     className="px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-[#0B0F17] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
                   >
                     Sign In to Workspace
@@ -202,6 +204,7 @@ export default async function Home() {
                 ) : (
                   <Link
                     href="/admin/profile"
+                    prefetch={false}
                     className="font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
                   >
                     Edit Profile
@@ -296,6 +299,7 @@ export default async function Home() {
                 </span>
                 <Link
                   href="/admin/profile"
+                  prefetch={false}
                   className="font-medium text-emerald-600 dark:text-emerald-400 hover:underline shrink-0"
                 >
                   Upload Resume

@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth';
 import { executeLiveScoutRun } from '@/lib/scout-runner';
 import { parseWorkdayBoardTarget, type WorkdayBoardTarget } from '@/lib/profile';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { redactSecrets, validateSafePublicUrl } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`scout:run:${ip}`, 8, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`scout:run:${ip}`, 8, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Scout rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },

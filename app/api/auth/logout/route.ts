@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
     {
       status: 200,
       headers: {
-        'Clear-Site-Data': '"cookies", "storage"',
+        'Clear-Site-Data': '"cookies"',
       },
     }
   );

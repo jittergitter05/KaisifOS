@@ -72,6 +72,178 @@ export function normalizeExtractedResumeText(raw: string): string {
     .trim();
 }
 
+const BULLET_MARKER_RE = /^[-•*▪‣◦●►–—]\s+/;
+const SECTION_HEADING_BOUNDARY_RE =
+  /^(?:summary|profile|objective|work\s+experience|experience|employment|education|skills(?:\s*(?:&|and)\s*(?:tools?|technologies|competencies|certifications?))?|projects?|product\s+builds|achievements?|awards?|certifications?|publications?|leadership|extracurricular|languages?|interests?)\b/i;
+const ROLE_OR_META_LINE_RE =
+  /(?:\|\s*(?:full[- ]?time|part[- ]?time|intern(?:ship)?|contract|freelance)\b|^(?:tools?|tech\s+stack|technologies|certifications?)\s*:|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}\s*[-–—])/i;
+
+/**
+ * Reflows PDF soft-wrapped bullet lines and splits inline bullet markers (including Google Docs `●` U+25CF)
+ * into clean one-bullet-per-line paragraphs without merging headings, role headers, or `Tools:` lines.
+ */
+export function reflowBulletParagraphs(raw: string): string {
+  const input = String(raw || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/_{4,}/g, '\n');
+
+  // Split inline multi-bullet lines (e.g. "● Did X ● Did Y" or "• Did X • Did Y")
+  const expandedLines: string[] = [];
+  for (const rawLine of input.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      expandedLines.push('');
+      continue;
+    }
+    const parts = trimmed.split(/(?<=\S)\s+(?=[•▪‣◦●►]\s+)/);
+    for (const part of parts) {
+      if (part.trim()) expandedLines.push(part.trim());
+    }
+  }
+
+  const output: string[] = [];
+  let inBullet = false;
+
+  for (const line of expandedLines) {
+    if (!line) {
+      inBullet = false;
+      output.push('');
+      continue;
+    }
+
+    if (BULLET_MARKER_RE.test(line)) {
+      output.push(line);
+      inBullet = true;
+      continue;
+    }
+
+    const isBoundary =
+      SECTION_HEADING_BOUNDARY_RE.test(line) && line.length <= 64 && !/[.;]$/.test(line);
+    const isMeta = ROLE_OR_META_LINE_RE.test(line);
+    const isAllCapsHeading =
+      line.length >= 4 &&
+      line.length <= 56 &&
+      /^[A-Z0-9\s&/—–-]+$/.test(line) &&
+      /[A-Z]{2,}/.test(line);
+
+    if (inBullet && !isBoundary && !isMeta && !isAllCapsHeading && output.length > 0) {
+      const prev = output[output.length - 1];
+      if (prev.length < 440) {
+        output[output.length - 1] = `${prev.replace(/-\s*$/, '')} ${line}`.replace(/\s+/g, ' ');
+        continue;
+      }
+    }
+
+    inBullet = false;
+    output.push(line);
+  }
+
+  return output.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+function splitOutsideParens(input: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let depth = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (ch === '(') depth += 1;
+    else if (ch === ')' && depth > 0) depth -= 1;
+
+    if (depth === 0 && /[,|;•▪‣◦●·]/.test(ch)) {
+      const trimmed = current.trim();
+      if (trimmed) parts.push(trimmed);
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  const tail = current.trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function unwrapGoogleRedirectUrl(rawUrl: string): string {
+  const cleaned = String(rawUrl || '')
+    .replace(/&amp;/g, '&')
+    .trim();
+  try {
+    const parsed = new URL(cleaned);
+    if (
+      (parsed.hostname === 'www.google.com' || parsed.hostname === 'google.com') &&
+      parsed.pathname === '/url'
+    ) {
+      const q = parsed.searchParams.get('q') || parsed.searchParams.get('url');
+      if (q) return sanitizeHttpUrl(q, 300);
+    }
+  } catch {
+    return '';
+  }
+  return sanitizeHttpUrl(cleaned, 300);
+}
+
+function extractLinksFromHtml(html: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const hrefRe = /href=["'](https?:\/\/[^"']+)["']/gi;
+  let m: RegExpExecArray | null;
+  while ((m = hrefRe.exec(html)) !== null) {
+    const safe = unwrapGoogleRedirectUrl(m[1]);
+    if (!safe) continue;
+    const lower = safe.toLowerCase();
+    if (
+      lower.includes('docs.google.com') ||
+      lower.includes('accounts.google.com') ||
+      lower.includes('fonts.googleapis.com') ||
+      lower.includes('ssl.gstatic.com') ||
+      lower.includes('support.google.com') ||
+      lower.includes('policies.google.com')
+    ) {
+      continue;
+    }
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      out.push(safe);
+    }
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+export function extractUriLinksFromPdfBuffer(buffer: Buffer): string[] {
+  const rawLatin1 = buffer.toString('latin1');
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (raw: string) => {
+    const safe = sanitizeHttpUrl(
+      raw
+        .replace(/\\\(/g, '(')
+        .replace(/\\\)/g, ')')
+        .replace(/\\\\/g, '\\')
+        .trim(),
+      300
+    );
+    if (!safe) return;
+    const lower = safe.toLowerCase();
+    if (lower.startsWith('mailto:') || seen.has(lower)) return;
+    seen.add(lower);
+    out.push(safe);
+  };
+
+  for (const m of rawLatin1.matchAll(/\/URI\s*\((https?:\/\/[^)\r\n]{4,320})\)/gi)) {
+    pushUrl(m[1]);
+    if (out.length >= 20) return out;
+  }
+  for (const m of rawLatin1.matchAll(/\/URI\s*<([0-9A-Fa-f]{12,640})>/gi)) {
+    const decoded = decodeUnicodeHexSequence(m[1]);
+    if (/^https?:\/\//i.test(decoded)) {
+      pushUrl(decoded);
+      if (out.length >= 20) return out;
+    }
+  }
+  return out;
+}
+
 /**
  * Verifies extracted resume text contains genuine human-readable words rather than
  * binary noise, corrupted CID glyphs, or empty scanned-image streams.
@@ -147,8 +319,8 @@ const CANONICAL_ROLE_TAXONOMY: { role: string; keywords: RegExp }[] = [
   { role: 'Machine Learning Engineer', keywords: /\b(machine learning engineer|ml engineer|pytorch|tensorflow|deep learning|mlops|model training)\b/i },
   { role: 'Data Scientist', keywords: /\b(data scientist|decision scientist|statistical modeling|scikit-learn|causal inference|a\/b testing|eda)\b/i },
   { role: 'Data / Analytics Engineer', keywords: /\b(data engineer|analytics engineer|dbt|snowflake|bigquery|airflow|spark|etl)\b/i },
-  { role: 'DevOps / Cloud Infrastructure Engineer', keywords: /\b(devops|sre|site reliability|kubernetes|docker|terraform|aws|gcp|cloudflare workers|ci\/cd)\b/i },
-  { role: 'Product Designer (UI/UX)', keywords: /\b(product designer|ux designer|ui\/ux|figma|user research|wireframing|prototyping)\b/i },
+  { role: 'DevOps / Cloud Infrastructure Engineer', keywords: /\b(devops|sre|site reliability|kubernetes|terraform|infrastructure engineer|platform engineer|cloud architect)\b/i },
+  { role: 'Product Designer (UI/UX)', keywords: /\b(product designer|ux designer|ui\/ux designer|figma|design systems|wireframing)\b/i },
 ];
 
 const CANONICAL_SKILLS: { label: string; pattern: RegExp }[] = [
@@ -183,10 +355,13 @@ const CANONICAL_SKILLS: { label: string; pattern: RegExp }[] = [
   { label: 'Kubernetes', pattern: /\b(kubernetes|k8s)\b/i },
   { label: 'Terraform', pattern: /\bterraform\b/i },
   { label: 'AWS / GCP', pattern: /\b(aws|amazon web services|gcp|google cloud|azure)\b/i },
-  { label: 'Cloudflare Workers', pattern: /\b(cloudflare|workers|edge functions)\b/i },
+  { label: 'Cloudflare Workers', pattern: /\b(cloudflare(?:\s+workers)?|edge functions)\b/i },
   { label: 'Vercel', pattern: /\bvercel\b/i },
   { label: 'Git / GitHub Actions', pattern: /\b(git|github|github actions|gitlab|ci\/cd)\b/i },
   { label: 'Linux', pattern: /\blinux\b/i },
+  { label: 'TallyPrime', pattern: /\btally\s*prime\b/i },
+  { label: 'Shopify', pattern: /\bshopify\b/i },
+  { label: 'SEMrush', pattern: /\bsemrush\b/i },
   // AI, ML & Data
   { label: 'AI Workflow Automation', pattern: /\b(ai tooling|ai workflows|make\.com|zapier|n8n|workflow automation)\b/i },
   { label: 'LLM / GenAI', pattern: /\b(llm|llms|genai|generative ai|rag|langchain|langgraph|openai|gemini|claude|agentic)\b/i },
@@ -289,9 +464,9 @@ function recommendAtsBoardsForTrack(roles: string[]) {
   const joined = roles.join(' ').toLowerCase();
   if (/(data scientist|machine learning|analytics engineer|mlops)/.test(joined)) {
     return {
-      greenhouse: ['databricks', 'scaleai', 'dbt-labs', 'stripe', 'razorpay'],
-      lever: ['mistral', 'cred', 'palantir'],
-      ashby: ['posthog', 'langchain', 'linear', 'supabase'],
+      greenhouse: ['databricks', 'scaleai', 'dbt-labs', 'stripe', 'razorpaysoftwareprivatelimited'],
+      lever: ['cred', 'meesho'],
+      ashby: ['posthog', 'langchain', 'linear', 'supabase', 'mistral'],
       workable: DEFAULT_ATS_COMPANIES.workable,
       smartrecruiters: DEFAULT_ATS_COMPANIES.smartrecruiters,
       recruitee: DEFAULT_ATS_COMPANIES.recruitee,
@@ -299,9 +474,9 @@ function recommendAtsBoardsForTrack(roles: string[]) {
   }
   if (/(software|full-stack|frontend|backend|devops|ai application)/.test(joined)) {
     return {
-      greenhouse: ['vercel', 'stripe', 'anthropic', 'cloudflare', 'razorpay'],
-      lever: ['plaid', 'mistral', 'palantir'],
-      ashby: ['linear', 'supabase', 'posthog', 'langchain'],
+      greenhouse: ['vercel', 'stripe', 'anthropic', 'cloudflare', 'razorpaysoftwareprivatelimited'],
+      lever: ['plaid', 'cred'],
+      ashby: ['linear', 'supabase', 'posthog', 'langchain', 'mistral'],
       workable: DEFAULT_ATS_COMPANIES.workable,
       smartrecruiters: DEFAULT_ATS_COMPANIES.smartrecruiters,
       recruitee: DEFAULT_ATS_COMPANIES.recruitee,
@@ -736,6 +911,7 @@ async function fetchGoogleWithSafeRedirects(
 export async function fetchGoogleDriveResume(driveUrl: string): Promise<{
   buffer?: Buffer;
   text?: string;
+  links?: string[];
   mimeType: string;
   resolvedUrl: string;
 }> {
@@ -772,7 +948,11 @@ export async function fetchGoogleDriveResume(driveUrl: string): Promise<{
   if (docsMatch) {
     const docId = docsMatch[1];
     const exportUrl = `https://docs.google.com/document/d/${docId}/export?format=txt`;
-    const res = await fetchGoogleWithSafeRedirects(exportUrl);
+    const htmlExportUrl = `https://docs.google.com/document/d/${docId}/export?format=html`;
+    const [res, htmlRes] = await Promise.all([
+      fetchGoogleWithSafeRedirects(exportUrl),
+      fetchGoogleWithSafeRedirects(htmlExportUrl, 4, 3000).catch(() => null),
+    ]);
     if (!res.ok) {
       throw new Error(
         `Google Docs link returned HTTP ${res.status}. Ensure sharing is set to "Anyone with the link can view".`
@@ -783,7 +963,15 @@ export async function fetchGoogleDriveResume(driveUrl: string): Promise<{
       throw new Error('Google Docs export exceeds the 8 MB maximum size limit.');
     }
     const text = (await res.text()).slice(0, 200000);
-    return { text, mimeType: 'text/plain', resolvedUrl: exportUrl };
+    let links: string[] = [];
+    if (htmlRes && htmlRes.ok) {
+      const htmlLen = Number(htmlRes.headers.get('content-length') || '0');
+      if (htmlLen <= 8 * 1024 * 1024) {
+        const htmlBody = (await htmlRes.text()).slice(0, 400000);
+        links = extractLinksFromHtml(htmlBody);
+      }
+    }
+    return { text, links, mimeType: 'text/plain', resolvedUrl: exportUrl };
   }
 
   const driveFileMatch =
@@ -882,19 +1070,20 @@ export async function fetchGoogleDriveResume(driveUrl: string): Promise<{
  * Competencies sections so custom domain skills are never dropped even if not in CANONICAL_SKILLS.
  */
 function extractSkillsFromResumeSection(cleanText: string): string[] {
-  const lines = cleanText
+  const reflowed = reflowBulletParagraphs(cleanText);
+  const lines = reflowed
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
 
   const skillHeadingRegex =
-    /^(?:technical\s+skills?|core\s+skills?|skills?\s*(?:&|and)\s*(?:tools?|technologies|competencies)|skills?|tools?\s*(?:&|and)\s*technologies|core\s+competencies|tech\s+stack|technologies|key\s+skills?)\s*[:\-–|]?\s*(.*)$/i;
+    /^(?:technical\s+skills?|core\s+skills?|skills?\s*(?:&|and)\s*(?:tools?|technologies|competencies|certifications?)|skills?|tools?\s*(?:&|and)\s*technologies|core\s+competencies|tech\s+stack|technologies|key\s+skills?)\s*[:\-–|]?\s*(.*)$/i;
 
   const stopSectionRegex =
-    /^(?:experience|work\s+experience|employment|education|academic|projects?|key\s+projects?|achievements?|awards?|certifications?|publications?|leadership|extracurricular|languages?|interests?|summary|profile|objective)\b\s*[:\-–]?$/i;
+    /^(?:experience|work\s+experience|employment|education|academic|projects?|key\s+projects?|product\s+builds|achievements?|awards?|certifications?|publications?|leadership|extracurricular|languages?|interests?|summary|profile|objective)\b\s*[:\-–]?$/i;
 
   const categoryPrefixRegex =
-    /^[A-Za-z][A-Za-z0-9\s/&+-]{1,32}:\s*/;
+    /^[-•*▪‣◦●\s]*[A-Za-z][A-Za-z0-9\s/&+-]{1,36}:\s*/;
 
   const rawChunks: string[] = [];
   let inSkillsSection = false;
@@ -906,7 +1095,7 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
       inSkillsSection = true;
       capturedLines = 0;
       const inlineRemainder = (headingMatch[1] || '').trim();
-      if (inlineRemainder) {
+      if (inlineRemainder && !/^(?:&|and)\b/i.test(inlineRemainder)) {
         rawChunks.push(inlineRemainder);
         capturedLines++;
       }
@@ -916,6 +1105,10 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
     if (inSkillsSection) {
       if (stopSectionRegex.test(line) || capturedLines >= 10) {
         inSkillsSection = false;
+        continue;
+      }
+      // Skip Certification bullet lines inside combined "SKILLS & CERTIFICATIONS" sections
+      if (/^[-•*▪‣◦●\s]*certifications?\s*:/i.test(line)) {
         continue;
       }
       // Stop if we encounter a dated role or education entry
@@ -931,9 +1124,9 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
     }
   }
 
-  // Also capture inline "Skills: ..." segments inside merged single-line PDF paragraphs
-  for (const m of cleanText.matchAll(
-    /\b(?:technical\s+skills?|core\s+skills?|skills?|tech\s+stack|tools?)\s*:\s*([^\n.;]{4,280})/gi
+  // Also capture inline "Skills: ..." or "Tools: ..." segments inside Experience/Projects
+  for (const m of reflowed.matchAll(
+    /(?:^|\n)(?:[-•*▪‣◦●\s]*)(?:technical\s+skills?|core\s+skills?|skills?|tech\s+stack|tools?)\s*:\s*([^\n;]{3,280})/gi
   )) {
     if (m[1]) rawChunks.push(m[1]);
   }
@@ -948,26 +1141,56 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
       .trim();
     if (!stripped) continue;
 
-    // Split on comma, pipe, bullet, semicolon, or middle dot
-    const tokens = stripped.split(/[,|;•▪‣◦●·]+/);
+    const tokens = splitOutsideParens(stripped);
     for (let token of tokens) {
       token = token
+        .replace(/^[-•*▪‣◦●\s]+/, '')
         .replace(categoryPrefixRegex, '')
+        .replace(/\s*\([^)]*(?:coursera|udemy|edx|via\s+|foundational|dashboards|brief\s+to)[^)]*\)/gi, '')
         .replace(/^and\s+/i, '')
+        .replace(/^[&|.,;:)\s]+/, '')
+        .replace(/[.,;:\s]+$/, '')
         .replace(/\s+/g, ' ')
         .trim();
+
+      // Strip unbalanced trailing/leading parens
+      const openCount = (token.match(/\(/g) || []).length;
+      const closeCount = (token.match(/\)/g) || []).length;
+      if (closeCount > openCount) token = token.replace(/\)+$/, '').trim();
+      if (openCount > closeCount) token = token.replace(/^\(+/, '').trim();
+
+      // Strip trailing "(foundational)" / "(basic)" qualifier only for clean dedup display? Keep short label cleanly
+      token = token.replace(/\s*\((?:foundational|basic|intermediate)\)$/i, '').trim();
+      // Normalize "Foundational Python" -> "Python"
+      token = token.replace(/^(?:foundational|advanced|basic)\s+/i, '').trim();
+
       if (!token || token.length < 2 || token.length > 42) continue;
       if (token.split(/\s+/).length > 4) continue;
+      if (/^[&|]/.test(token)) continue;
       if (/@|https?:\/\/|^\d[\d\s.%+-]*$/.test(token)) continue;
-      if (/\b(?:years?|months?|experience|present|resume|curriculum|vitae|fluent|native|conversational)\b/i.test(token)) {
+      if (
+        /\b(?:years?|months?|experience|present|resume|curriculum|vitae|fluent|native|conversational|certificate|certification|coursera|udemy|edx)\b/i.test(
+          token
+        )
+      ) {
         continue;
       }
-      const lower = token.toLowerCase();
-      if (!seen.has(lower)) {
-        seen.add(lower);
-        out.push(token);
+
+      // Split "Excel & Google Sheets" into individual clean tokens? Keep clean if compound is <=3 words, or split known slash pairs
+      const expanded = /^Excel\s*\/\s*Sheets$/i.test(token)
+        ? ['Excel', 'Google Sheets']
+        : /^Excel\s*&\s*Google\s+Sheets$/i.test(token)
+        ? ['Excel', 'Google Sheets']
+        : [token];
+
+      for (const item of expanded) {
+        const lower = item.toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          out.push(item);
+        }
+        if (out.length >= 24) return out;
       }
-      if (out.length >= 24) return out;
     }
   }
 
@@ -980,26 +1203,40 @@ function extractSkillsFromResumeSection(cleanText: string): string[] {
  */
 function extractQuantifiedMetricsFromResume(cleanText: string): string[] {
   const impactQuantRegex =
-    /(?:~?\+?-?\d[\d,.]*\s*(?:%|x\b|\+|k\b|m\b|b\b|cr\b|crores?\b|lakhs?\b|lpa\b|arr\b|mrr\b|dau\b|mau\b|wau\b|users?\b|customers?\b|clients?\b|accounts?\b|visits?\b|visitors?\b|views?\b|downloads?\b|leads?\b|signups?\b|subscribers?\b|members?\b|alumni\b|orders?\b|transactions?\b|requests?\b|queries?\b|tickets?\b|campaigns?\b|projects?\b|features?\b|products?\b|models?\b|pipelines?\b|dashboards?\b|teams?\b|engineers?\b|people\b|hours?\b|hrs?\b|mins?\b|minutes?\b|days?\b|weeks?\b|ms\b|seconds?\b|roas\b|roi\b|nps\b|csat\b|auc\b|stars?\b))|(?:(?:\$|₹|€|£|inr\s*|usd\s*|rs\.?\s*)\d[\d,.]*\s*(?:k|m|b|l|cr|lpa|lakhs?|crores?)?\b)|(?:\b(?:top\s+\d+%?|#\d+|from\s+\d[\d.,%]*\s+to\s+\d[\d.,%]*|by\s+\d[\d.,]*\s*(?:%|x|times|fold))\b)/i;
+    /(?:~?\+?-?\d[\d,.]*\s*(?:%|x\b|\+|k\b|m\b|b\b|cr\b|crores?\b|lakhs?\b|lpa\b|arr\b|mrr\b|dau\b|mau\b|wau\b|users?\b|customers?\b|clients?\b|accounts?\b|visits?\b|visitors?\b|views?\b|downloads?\b|leads?\b|signups?\b|subscribers?\b|members?\b|communities\b|groups?\b|records?\b|contacts?\b|candidates?\b|alumni\b|events?\b|teams?\b|orders?\b|transactions?\b|requests?\b|queries?\b|tickets?\b|campaigns?\b|projects?\b|features?\b|products?\b|models?\b|pipelines?\b|dashboards?\b|engineers?\b|people\b|hours?\b|hrs?\b|mins?\b|minutes?\b|days?\b|weeks?\b|ms\b|seconds?\b|roas\b|roi\b|nps\b|csat\b|auc\b|stars?\b))|(?:(?:\$|₹|€|£|inr\s*|usd\s*|rs\.?\s*)\d[\d,.]*\s*(?:k|m|b|l|cr|lpa|lakhs?|crores?)?\b)|(?:\b(?:top\s+\d+%?|#\d+|from\s+\d[\d.,%]*\s+to\s+\d[\d.,%]*|by\s+\d[\d.,]*\s*(?:%|x|times|fold))\b)|(?:\b\d+-hour\s+(?:stability|uptime|load|stress)\b)/i;
 
   const actionOrOutcomeRegex =
-    /\b(drove|grew|scaled|increased|reduced|cut|decreased|lowered|built|created|shipped|automated|generated|achieved|improved|boosted|lifted|launched|engineered|led|managed|executed|saved|expanded|delivered|optimized|accelerated|designed|developed|spearheaded|owned|handled|processed|served|ranked|converted|retained|acquired|raised|closed|growth|traffic|latency|uptime|conversion|retention|activation|churn|revenue|pipeline|database|accuracy|auc|nps|ctr|roas|roi|engagement|adoption|throughput|turnaround)\b/i;
+    /\b(drove|grew|scaled|scaling|increased|reduced|cut|decreased|lowered|built|created|shipped|automated|generated|achieved|improved|boosted|lifted|launched|engineered|led|managed|executed|saved|expanded|delivered|optimized|accelerated|designed|developed|spearheaded|owned|handled|processed|served|ranked|converted|retained|acquired|raised|closed|replaced|verified|consolidate|stress-tested|prototyped|tracking|growth|traffic|latency|uptime|conversion|retention|activation|churn|revenue|pipeline|database|accuracy|auc|nps|ctr|roas|roi|engagement|adoption|throughput|turnaround|stability)\b/i;
 
   const noiseRejectRegex =
-    /\b(cgpa|sgpa|gpa\s*[:=]?\s*\d|class\s*(?:x|xii|10|12)\b|10th|12th|high\s+school|secondary\s+school|matriculation|board\s+exam|pincode|zip\s*code|\+\d{1,3}[\s-]?\d{8,12})\b/i;
+    /\b(cgpa|sgpa|gpa\s*[:=]?\s*\d|class\s*(?:x|xii|10|12)\b|10th|12th|high\s+school|secondary\s+school|matriculation|board\s+exam|pincode|zip\s*code|\+\d{1,3}[\s-]?\d{8,12}|6-year\s+integrated)\b/i;
 
-  // Split into candidate segments from newlines, inline bullets, AND sentence splits for long merged PDF paragraphs
+  const reflowed = reflowBulletParagraphs(cleanText);
   const rawSegments: string[] = [];
-  for (const line of cleanText.split('\n')) {
+  let inSummarySection = false;
+  for (const line of reflowed.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    // Split inline bullets (e.g. "• Did X • Did Y")
+    if (/^(?:summary|profile|objective|about(?:\s+me)?)\s*[:\-–]?$/i.test(trimmed)) {
+      inSummarySection = true;
+      continue;
+    }
+    if (
+      inSummarySection &&
+      /^(?:work\s+experience|experience|employment|projects?|product\s+builds|skills|education|achievements?|awards?|certifications?)\b/i.test(
+        trimmed
+      )
+    ) {
+      inSummarySection = false;
+      continue;
+    }
+    if (inSummarySection) continue;
+    const isExplicitBullet = BULLET_MARKER_RE.test(trimmed);
     const bulletParts = trimmed.split(/(?:\s*[•▪‣◦●]\s+)/);
     for (const part of bulletParts) {
       const p = part.trim();
       if (!p) continue;
-      if (p.length > 180) {
-        // Split long PDF-merged paragraphs into sentences
+      if (!isExplicitBullet && p.length > 260) {
         const sentences = p.split(/(?<=[.!?])\s+(?=[A-Z0-9~₹$])/);
         for (const s of sentences) {
           if (s.trim()) rawSegments.push(s.trim());
@@ -1015,21 +1252,20 @@ function extractQuantifiedMetricsFromResume(cleanText: string): string[] {
 
   for (const seg of rawSegments) {
     const cleaned = seg
-      .replace(/^[-•*▪‣◦●–—\d.)\s]+/, '')
+      .replace(/^[-•*▪‣◦●►–—\d.)\s]+/, '')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (cleaned.length < 20 || cleaned.length > 220) continue;
+    if (cleaned.length < 20 || cleaned.length > 420) continue;
     if (noiseRejectRegex.test(cleaned)) continue;
-    // Skip contact header / email / URL-only lines
     if (/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(cleaned)) continue;
     if (/^\s*(?:https?:\/\/|linkedin\.com|github\.com)/i.test(cleaned)) continue;
-    // Skip pure date-range role headers like "Software Engineer, Acme Corp (Jan 2022 - Dec 2024)"
+    if (/^(?:ai-native generalist|mechanical engineering graduate|product manager with \d)/i.test(cleaned)) continue;
     if (
       /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+(?:19|20)\d{2}\s*[-–—]/i.test(
         cleaned
       ) &&
-      !/(?:%|x\b|\$|₹|\+|k\b|m\b|users?|customers?|revenue|traffic|latency|conversion|growth|saved|reduced|increased)/i.test(
+      !/(?:%|x\b|\$|₹|\+|k\b|m\b|users?|customers?|revenue|traffic|latency|conversion|growth|saved|reduced|increased|members?|records?|contacts?)/i.test(
         cleaned
       )
     ) {
@@ -1039,19 +1275,17 @@ function extractQuantifiedMetricsFromResume(cleanText: string): string[] {
     if (!impactQuantRegex.test(cleaned)) continue;
     if (!actionOrOutcomeRegex.test(cleaned)) continue;
 
-    // Trim trailing lone punctuation or overly long tails cleanly
     const normalized = cleaned.replace(/[;,\s]+$/, '').trim();
     const dedupKey = normalized.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     if (!dedupKey || seen.has(dedupKey)) continue;
     seen.add(dedupKey);
 
-    // Score higher when statement has %/$/₹/x plus strong action verb and crisp length
     let score = 1;
-    if (/(?:%|x\b|\$|₹|lpa\b|arr\b|mrr\b)/i.test(normalized)) score += 3;
+    if (/(?:%|x\b|\$|₹|lpa\b|arr\b|mrr\b|\b\d{1,3},\d{3}\+?)/i.test(normalized)) score += 3;
     if (/^(?:drove|grew|scaled|increased|reduced|cut|built|created|shipped|automated|generated|achieved|improved|boosted|lifted|launched|engineered|led|executed|saved|delivered|optimized)/i.test(normalized)) {
       score += 2;
     }
-    if (normalized.length >= 30 && normalized.length <= 150) score += 1;
+    if (normalized.length >= 40 && normalized.length <= 320) score += 1;
 
     scored.push({ text: normalized, score });
   }
@@ -1067,7 +1301,8 @@ function extractQuantifiedMetricsFromResume(cleanText: string): string[] {
  */
 export function deterministicParseResumeText(
   rawText: string,
-  fallbackProfile: CandidateProfile = FORK_PROFILE_TEMPLATES.pm_growth
+  fallbackProfile: CandidateProfile = FORK_PROFILE_TEMPLATES.pm_growth,
+  extraLinks: string[] = []
 ): {
   parsed: ParsedResumeParameters;
   sections: string[];
@@ -1136,16 +1371,26 @@ export function deterministicParseResumeText(
     ? fallbackProfile.email
     : '';
 
-  // 4. Extract Portfolio / GitHub / LinkedIn URL strictly from THIS resume (never copy hardcoded fallback URL)
+  // 4. Extract Portfolio / GitHub / LinkedIn URL strictly from THIS resume + embedded hyperlinks
   const urlMatches =
     cleanText.match(
       /https?:\/\/[^\s,)>"]+|(?:github\.com|linkedin\.com\/in|[\w-]+\.vercel\.app|[\w-]+\.netlify\.app|[\w-]+\.github\.io|[\w-]+\.dev)\/[^\s,)>"]*/gi
     ) || [];
-  const safeUrls = urlMatches
-    .map((u) => sanitizeHttpUrl(u.startsWith('http') ? u : `https://${u}`, 300))
-    .filter(Boolean);
+  const safeUrls = Array.from(
+    new Set(
+      [...urlMatches, ...extraLinks]
+        .map((u) => sanitizeHttpUrl(u.startsWith('http') ? u : `https://${u}`, 300))
+        .filter(Boolean)
+    )
+  );
   const portfolio =
-    safeUrls.find((u) => !u.toLowerCase().includes('linkedin.com')) || safeUrls[0] || '';
+    safeUrls.find((u) => {
+      const lower = u.toLowerCase();
+      return !lower.includes('linkedin.com') && !lower.includes('github.com/jittergitter05/kaisif');
+    }) ||
+    safeUrls.find((u) => !u.toLowerCase().includes('linkedin.com')) ||
+    safeUrls[0] ||
+    '';
 
   // 5. Month-Precision Chronological Experience Calculator (ignores education & internship-only lines)
   let experienceYears = 0;
@@ -1378,7 +1623,9 @@ export function deterministicParseResumeText(
       skills,
       key_metrics: sanitizeProofMetrics(key_metrics),
       target_cities,
-      open_to_relocation: !/not open to relocation|no relocation/i.test(cleanText),
+      open_to_relocation:
+        !/not open to relocation|no relocation/i.test(cleanText) &&
+        /\b(?:open to relocat(?:e|ion)|willing to relocate)\b/i.test(cleanText),
       min_salary_lpa,
       min_salary_usd_annual,
       languages,
@@ -1404,6 +1651,7 @@ export async function parseResumeInput(options: {
   const warnings: string[] = [];
   let extractedText = options.rawText || '';
   let pdfBuffer = options.pdfBuffer;
+  let embeddedLinks: string[] = [];
 
   if (options.sourceChannel === 'google_drive' && options.driveUrl) {
     try {
@@ -1413,8 +1661,22 @@ export async function parseResumeInput(options: {
       } else if (drivePayload.text) {
         extractedText = drivePayload.text;
       }
+      if (Array.isArray(drivePayload.links) && drivePayload.links.length > 0) {
+        embeddedLinks = drivePayload.links;
+      }
     } catch (driveErr) {
       throw new ResumeInputError((driveErr as Error).message, 400);
+    }
+  }
+
+  if (pdfBuffer) {
+    try {
+      const pdfLinks = extractUriLinksFromPdfBuffer(pdfBuffer);
+      if (pdfLinks.length > 0) {
+        embeddedLinks = Array.from(new Set([...embeddedLinks, ...pdfLinks]));
+      }
+    } catch {
+      // Non-fatal link extraction failure
     }
   }
 
@@ -1438,7 +1700,11 @@ export async function parseResumeInput(options: {
     );
   }
 
-  const baselineResult = deterministicParseResumeText(extractedText, options.currentProfile);
+  const baselineResult = deterministicParseResumeText(
+    extractedText,
+    options.currentProfile,
+    embeddedLinks
+  );
   if (baselineResult.warnings.length > 0) {
     warnings.push(...baselineResult.warnings);
   }

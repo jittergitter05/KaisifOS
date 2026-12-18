@@ -331,10 +331,16 @@ export function detectDirectAtsFromUrl(rawUrl: string): {
   return null;
 }
 
+interface BoardPriorityOptions {
+  preferredCities?: string[];
+  targetRoles?: string[];
+}
+
 async function fetchGreenhouseSingle(
   slug: string,
   companyHint?: string,
-  isEu = false
+  isEu = false,
+  priorityOpts: BoardPriorityOptions = {}
 ): Promise<ScrapedCareerJob[]> {
   const apiHost = isEu ? 'boards-api.eu.greenhouse.io' : 'boards-api.greenhouse.io';
   let res = await fetch(
@@ -358,8 +364,20 @@ async function fetchGreenhouseSingle(
   const prioritized = [...list]
     .sort(
       (a: any, b: any) =>
-        scoreBoardPostingPriority(b.title || '', b.location?.name || '') -
-        scoreBoardPostingPriority(a.title || '', a.location?.name || '')
+        scoreBoardPostingPriority(
+          b.title || '',
+          b.location?.name || '',
+          b.departments?.[0]?.name || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        ) -
+        scoreBoardPostingPriority(
+          a.title || '',
+          a.location?.name || '',
+          a.departments?.[0]?.name || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        )
     )
     .slice(0, 40);
   return prioritized.map((j: any) => ({
@@ -375,7 +393,11 @@ async function fetchGreenhouseSingle(
   }));
 }
 
-async function fetchLeverSingle(slug: string, companyHint?: string): Promise<ScrapedCareerJob[]> {
+async function fetchLeverSingle(
+  slug: string,
+  companyHint?: string,
+  priorityOpts: BoardPriorityOptions = {}
+): Promise<ScrapedCareerJob[]> {
   const res = await fetch(
     `https://api.lever.co/v0/postings/${encodeURIComponent(slug)}?mode=json`,
     { signal: AbortSignal.timeout(6500) }
@@ -387,8 +409,20 @@ async function fetchLeverSingle(slug: string, companyHint?: string): Promise<Scr
   const prioritized = [...list]
     .sort(
       (a: any, b: any) =>
-        scoreBoardPostingPriority(b.text || '', b.categories?.location || '') -
-        scoreBoardPostingPriority(a.text || '', a.categories?.location || '')
+        scoreBoardPostingPriority(
+          b.text || '',
+          b.categories?.location || '',
+          b.categories?.department || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        ) -
+        scoreBoardPostingPriority(
+          a.text || '',
+          a.categories?.location || '',
+          a.categories?.department || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        )
     )
     .slice(0, 40);
   return prioritized.map((j: any) => ({
@@ -404,7 +438,11 @@ async function fetchLeverSingle(slug: string, companyHint?: string): Promise<Scr
   }));
 }
 
-async function fetchAshbySingle(slug: string, companyHint?: string): Promise<ScrapedCareerJob[]> {
+async function fetchAshbySingle(
+  slug: string,
+  companyHint?: string,
+  priorityOpts: BoardPriorityOptions = {}
+): Promise<ScrapedCareerJob[]> {
   const res = await fetch(
     `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(slug)}?includeCompensation=true`,
     { signal: AbortSignal.timeout(6500) }
@@ -416,8 +454,20 @@ async function fetchAshbySingle(slug: string, companyHint?: string): Promise<Scr
   const prioritized = [...list]
     .sort(
       (a: any, b: any) =>
-        scoreBoardPostingPriority(b.title || '', b.location || '') -
-        scoreBoardPostingPriority(a.title || '', a.location || '')
+        scoreBoardPostingPriority(
+          b.title || '',
+          b.location || '',
+          b.department || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        ) -
+        scoreBoardPostingPriority(
+          a.title || '',
+          a.location || '',
+          a.department || '',
+          priorityOpts.preferredCities || [],
+          priorityOpts.targetRoles || []
+        )
     )
     .slice(0, 40);
   return prioritized.map((j: any) => ({
@@ -485,7 +535,8 @@ async function runDirectAtsAdapter(
   adapterType: CareerAdapterType,
   cfg: Record<string, unknown>,
   company: string,
-  resolvedUrl: string
+  resolvedUrl: string,
+  priorityOpts: BoardPriorityOptions = {}
 ): Promise<{
   jobs: ScrapedCareerJob[];
   detectedAdapter: CareerAdapterType;
@@ -493,15 +544,15 @@ async function runDirectAtsAdapter(
   resolvedUrl: string;
 } | null> {
   if (adapterType === 'greenhouse' && cfg.slug) {
-    const jobs = await fetchGreenhouseSingle(String(cfg.slug), company, Boolean(cfg.eu));
+    const jobs = await fetchGreenhouseSingle(String(cfg.slug), company, Boolean(cfg.eu), priorityOpts);
     return { jobs, detectedAdapter: 'greenhouse', detectedConfig: cfg, resolvedUrl };
   }
   if (adapterType === 'lever' && cfg.slug) {
-    const jobs = await fetchLeverSingle(String(cfg.slug), company);
+    const jobs = await fetchLeverSingle(String(cfg.slug), company, priorityOpts);
     return { jobs, detectedAdapter: 'lever', detectedConfig: cfg, resolvedUrl };
   }
   if (adapterType === 'ashby' && cfg.slug) {
-    const jobs = await fetchAshbySingle(String(cfg.slug), company);
+    const jobs = await fetchAshbySingle(String(cfg.slug), company, priorityOpts);
     return { jobs, detectedAdapter: 'ashby', detectedConfig: cfg, resolvedUrl };
   }
   if (adapterType === 'workable' && cfg.slug) {
@@ -723,7 +774,8 @@ function discoverCtaPortalLinks(html: string, baseUrl: string): string[] {
 }
 
 export async function extractJobsFromCareerSource(
-  source: Pick<CareerSourceRecord, 'company_name' | 'career_url' | 'adapter_type' | 'adapter_config'>
+  source: Pick<CareerSourceRecord, 'company_name' | 'career_url' | 'adapter_type' | 'adapter_config'>,
+  priorityOpts: BoardPriorityOptions = {}
 ): Promise<{
   jobs: ScrapedCareerJob[];
   detectedAdapter: CareerAdapterType;
@@ -750,7 +802,8 @@ export async function extractJobsFromCareerSource(
       directMatch.adapter_type,
       directMatch.adapter_config || {},
       company,
-      rawUrl
+      rawUrl,
+      priorityOpts
     );
     if (directRes) return directRes;
   }
@@ -1031,6 +1084,8 @@ export async function importCuratedCareerPack(packId: string): Promise<{
 
 export async function scanManagedCareerSources(options?: {
   maxSources?: number;
+  preferredCities?: string[];
+  targetRoles?: string[];
 }): Promise<{
   jobs: ScrapedCareerJob[];
   failedSources: string[];
@@ -1038,13 +1093,17 @@ export async function scanManagedCareerSources(options?: {
 }> {
   const all = await listCareerSources();
   const active = all.filter((s) => s.enabled).slice(0, options?.maxSources ?? 20);
+  const priorityOpts: BoardPriorityOptions = {
+    preferredCities: options?.preferredCities || [],
+    targetRoles: options?.targetRoles || [],
+  };
   const jobs: ScrapedCareerJob[] = [];
   const failedSources: string[] = [];
 
   await Promise.all(
     active.map(async (source) => {
       try {
-        const res = await extractJobsFromCareerSource(source);
+        const res = await extractJobsFromCareerSource(source, priorityOpts);
         jobs.push(...res.jobs);
         const status = res.jobs.length > 0 ? 'ok' : 'empty';
         if (isNeonPostgresConfigured()) {

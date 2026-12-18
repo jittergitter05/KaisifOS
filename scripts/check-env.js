@@ -62,7 +62,7 @@ for (const item of subsystems) {
   const val = process.env[item.name];
   if (!val || val.trim() === '') {
     if (item.required) {
-      console.warn(`[WARN] ${item.name} unset — ${item.subsystem} will use local fallback.`);
+      console.warn(`[WARN] ${item.name} unset — ${item.subsystem} fails closed in production until configured.`);
       fallbackCount++;
     } else {
       console.log(`[INFO] ${item.name} unset — ${item.subsystem} skipped / fallback active.`);

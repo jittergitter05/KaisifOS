@@ -73,9 +73,12 @@ interface ResumePreviewState {
   applyMetrics: boolean;
   applySkills: boolean;
   applyRoles: boolean;
+  applyCities: boolean;
+  applySalary: boolean;
   applyContact: boolean;
   wouldDropMetrics: boolean;
   wouldDropSkills: boolean;
+  wouldDropPortfolio: boolean;
 }
 
 function normalizeCareerSource(raw: Record<string, unknown>): CareerSourceItem {
@@ -297,8 +300,11 @@ export default function ProfileWorkspacePage() {
 
     const existingMetrics = sanitizeProofMetrics(profile.key_metrics || []);
     const existingSkills = profile.skills || [];
+    const existingRoles = profile.target_roles || [];
+    const parsedPortfolio = typeof parsed.portfolio === 'string' ? parsed.portfolio.trim() : '';
     const wouldDropMetrics = extractedMetrics.length === 0 && existingMetrics.length > 0;
     const wouldDropSkills = extractedSkills.length === 0 && existingSkills.length > 0;
+    const wouldDropPortfolio = !parsedPortfolio && Boolean((profile.portfolio || '').trim());
 
     const preview: ResumePreviewState = {
       parsed,
@@ -308,25 +314,25 @@ export default function ProfileWorkspacePage() {
       extractedSkills,
       extractedRoles,
       extractedCities,
-      applyMetrics: !wouldDropMetrics,
-      applySkills: !wouldDropSkills,
-      applyRoles: extractedRoles.length > 0,
-      applyContact: true,
+      applyMetrics: extractedMetrics.length > 0,
+      applySkills: extractedSkills.length > 0,
+      // Protect curated targeting preferences by defaulting overwrite toggles OFF when user already configured them
+      applyRoles: extractedRoles.length > 0 && existingRoles.length === 0,
+      applyCities: false,
+      applySalary: false,
+      applyContact: Boolean(parsed.name || parsed.email || parsedPortfolio),
       wouldDropMetrics,
       wouldDropSkills,
+      wouldDropPortfolio,
     };
 
-    if (wouldDropMetrics || wouldDropSkills) {
-      setResumePreview(preview);
-      setTimeout(() => {
-        if (previewDialogRef.current && !previewDialogRef.current.open) {
-          previewDialogRef.current.showModal();
-        }
-      }, 0);
-      return;
-    }
-
-    await applyParsedResume(preview);
+    // Always show the preview dialog before overwriting profile fields
+    setResumePreview(preview);
+    setTimeout(() => {
+      if (previewDialogRef.current && !previewDialogRef.current.open) {
+        previewDialogRef.current.showModal();
+      }
+    }, 0);
   };
 
   const applyParsedResume = async (overridePreview?: ResumePreviewState) => {
@@ -334,6 +340,8 @@ export default function ProfileWorkspacePage() {
     if (!profile || !activePreview) return;
     const { parsed, extractedMetrics, extractedSkills, extractedRoles, extractedCities } =
       activePreview;
+
+    const parsedPortfolio = typeof parsed.portfolio === 'string' ? parsed.portfolio.trim() : '';
 
     const nextProfile: CandidateProfile = {
       ...profile,
@@ -343,8 +351,8 @@ export default function ProfileWorkspacePage() {
           ? parsed.email
           : profile.email,
       portfolio:
-        activePreview.applyContact && typeof parsed.portfolio === 'string'
-          ? parsed.portfolio
+        activePreview.applyContact && parsedPortfolio
+          ? parsedPortfolio
           : profile.portfolio,
       experience_years:
         typeof parsed.experience_years === 'number'
@@ -356,7 +364,9 @@ export default function ProfileWorkspacePage() {
           ? extractedRoles
           : profile.target_roles,
       target_cities:
-        extractedCities.length > 0 ? extractedCities : profile.target_cities,
+        activePreview.applyCities && extractedCities.length > 0
+          ? extractedCities
+          : profile.target_cities,
       skills: activePreview.applySkills ? extractedSkills : profile.skills,
       key_metrics: activePreview.applyMetrics
         ? extractedMetrics
@@ -365,8 +375,14 @@ export default function ProfileWorkspacePage() {
         Array.isArray(parsed.languages) && parsed.languages.length > 0
           ? parsed.languages
           : profile.languages,
-      min_salary_lpa: parsed.min_salary_lpa || profile.min_salary_lpa,
-      min_salary_usd_annual: parsed.min_salary_usd_annual || profile.min_salary_usd_annual,
+      min_salary_lpa:
+        activePreview.applySalary && parsed.min_salary_lpa
+          ? parsed.min_salary_lpa
+          : profile.min_salary_lpa,
+      min_salary_usd_annual:
+        activePreview.applySalary && parsed.min_salary_usd_annual
+          ? parsed.min_salary_usd_annual
+          : profile.min_salary_usd_annual,
     };
 
     if (previewDialogRef.current?.open) {
@@ -576,6 +592,7 @@ export default function ProfileWorkspacePage() {
     setTestingAllSources(true);
     setNotice(null);
     let okCount = 0;
+    let emptyCount = 0;
     let errorCount = 0;
     let totalJobs = 0;
     try {
@@ -602,8 +619,13 @@ export default function ProfileWorkspacePage() {
         );
         for (const r of results) {
           if (r?.ok) {
-            okCount++;
-            totalJobs += Number(r.jobs_found ?? r.jobCount ?? 0);
+            const count = Number(r.jobs_found ?? r.jobCount ?? 0);
+            if (count > 0) {
+              okCount++;
+              totalJobs += count;
+            } else {
+              emptyCount++;
+            }
           } else {
             errorCount++;
           }
@@ -611,7 +633,7 @@ export default function ProfileWorkspacePage() {
       }
       setNotice({
         ok: errorCount === 0,
-        text: `Tested ${enabled.length} enabled sources: ${okCount} healthy (${totalJobs} roles detected), ${errorCount} failing.`,
+        text: `Tested ${enabled.length} enabled sources: ${okCount} with openings (${totalJobs} roles detected), ${emptyCount} empty (0 roles), ${errorCount} failing.`,
       });
       await loadSources();
     } finally {
@@ -1550,14 +1572,19 @@ export default function ProfileWorkspacePage() {
             </div>
 
             <div className="p-5 space-y-4 max-h-[65vh] overflow-y-auto text-xs">
-              {(resumePreview.wouldDropMetrics || resumePreview.wouldDropSkills) && (
+              {(resumePreview.wouldDropMetrics || resumePreview.wouldDropSkills || resumePreview.wouldDropPortfolio) && (
                 <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                   <div>
                     <strong>Existing data protected:</strong>{' '}
-                    {resumePreview.wouldDropMetrics
-                      ? 'No clean proof metrics were extracted from this upload — your current proof metrics are kept unchecked below unless you opt to clear them.'
-                      : 'No core skills were extracted — your existing skills are preserved below.'}
+                    {[
+                      resumePreview.wouldDropMetrics ? 'no clean proof metrics extracted' : '',
+                      resumePreview.wouldDropSkills ? 'no core skills extracted' : '',
+                      resumePreview.wouldDropPortfolio ? 'no portfolio URL found in resume (current URL preserved)' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                    .
                   </div>
                 </div>
               )}
@@ -1645,10 +1672,52 @@ export default function ProfileWorkspacePage() {
                   />
                   <div className="flex-1">
                     <div className="font-medium">
-                      Target Roles ({resumePreview.extractedRoles.length})
+                      Target Roles ({resumePreview.extractedRoles.length} detected — leave unchecked to keep curated roles)
                     </div>
                     <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {resumePreview.extractedRoles.join(' · ')}
+                    </div>
+                  </div>
+                </label>
+              )}
+
+              {resumePreview.extractedCities.length > 0 && (
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resumePreview.applyCities}
+                    onChange={(e) =>
+                      setResumePreview({ ...resumePreview, applyCities: e.target.checked })
+                    }
+                    className="mt-0.5 accent-emerald-600"
+                  />
+                  <div className="flex-1">
+                    <div className="font-medium">
+                      Preferred Cities ({resumePreview.extractedCities.join(', ')})
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Unchecked by default to preserve your location targeting ({profile.target_cities.join(', ')}).
+                    </div>
+                  </div>
+                </label>
+              )}
+
+              {(resumePreview.parsed.min_salary_lpa || resumePreview.parsed.min_salary_usd_annual) && (
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resumePreview.applySalary}
+                    onChange={(e) =>
+                      setResumePreview({ ...resumePreview, applySalary: e.target.checked })
+                    }
+                    className="mt-0.5 accent-emerald-600"
+                  />
+                  <div className="flex-1">
+                    <div className="font-medium">
+                      Salary Floors (₹{resumePreview.parsed.min_salary_lpa || profile.min_salary_lpa} LPA · ${Number(resumePreview.parsed.min_salary_usd_annual || profile.min_salary_usd_annual).toLocaleString()}/yr)
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Unchecked by default to preserve your current floors (₹{profile.min_salary_lpa} LPA · ${profile.min_salary_usd_annual.toLocaleString()}/yr).
                     </div>
                   </div>
                 </label>

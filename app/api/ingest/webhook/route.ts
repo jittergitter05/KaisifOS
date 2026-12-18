@@ -13,7 +13,7 @@ import {
   ingestJobsIntoPipeline,
   parseAlertEmailToJobs,
 } from '@/lib/ingest';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 45;
@@ -57,7 +57,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`ingest-webhook:${ip}`, 30, 60_000);
+  const limit = await checkRateLimitAsync(`ingest-webhook:${ip}`, 30, 60_000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded for ingestion endpoint.' },

@@ -6,10 +6,11 @@ import {
   LOCKED_COOKIE_NAME,
   readAuthTokenFromCookies,
 } from '@/lib/auth';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { getCandidateProfileAsync } from '@/lib/profile';
+import { computeMetricsVersionHash } from '@/lib/neon-db.js';
 import { evaluateJobWithFreeChain } from '@/lib/llm';
-import { extractJsonLdJobPostings, safePublicFetch } from '@/lib/career-scraper';
+import { extractJsonLdJobPostings, extractSingleJobFromUrl, safePublicFetch } from '@/lib/career-scraper';
 import { decodeAndStripHtml } from '@/lib/eligibility';
 import {
   isNeonPostgresConfigured,
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
   }
 
   const ip = extractClientIp(req.headers);
-  const limit = checkRateLimit(`jobs:reverify:${ip}`, 30, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`jobs:reverify:${ip}`, 30, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Too many re-verify requests. Retry in ${limit.retryAfterSeconds}s.` },
@@ -84,26 +85,12 @@ export async function POST(req: NextRequest) {
 
     if (manualDescription.length < 60) {
       if (rawUrl) {
-        const fetched = await safePublicFetch(rawUrl, {
-          headers: {
-            'User-Agent': 'KaisifOS-JobVerifier/1.0 (+https://github.com)',
-            Accept: 'text/html,application/xhtml+xml,application/json',
-          },
-          timeoutMs: 3500,
-          maxRedirects: 3,
-        });
-
-        if (fetched.status === 404 || fetched.status === 410) {
-          listingRemovedHttp = true;
-          resolvedDescription = `${resolvedDescription}\nThis job posting is no longer available (HTTP ${fetched.status} — position has been filled or closed).`.trim();
-          fetchWarning = `Official posting URL returned HTTP ${fetched.status} — this listing appears to be closed or removed.`;
-        } else if (fetched.ok && fetched.text) {
-          const ldJobs = extractJsonLdJobPostings(fetched.text, fetched.finalUrl);
-          if (ldJobs.length > 0 && ldJobs[0].description.length >= 120) {
-            const j = ldJobs[0];
-            resolvedDescription = j.description.slice(0, 14000);
-            if (j.postedAt) detectedPostedAt = j.postedAt;
-            if (j.validThrough) detectedValidThrough = j.validThrough;
+        let extractedViaAts = false;
+        try {
+          const single = await extractSingleJobFromUrl(rawUrl);
+          if (single?.ok && single.job && String(single.job.description || '').length >= 120) {
+            const j = single.job;
+            resolvedDescription = String(j.description).slice(0, 14000);
             if (j.location && (!location || /^(not specified|remote|flexible|direct)/i.test(location))) {
               location = j.location;
             }
@@ -115,22 +102,61 @@ export async function POST(req: NextRequest) {
               salary = j.salary;
             }
             fetchedFromUrl = true;
-          } else {
-            const mainMatch = fetched.text.match(/<(?:main|article)[^>]*>([\s\S]*?)<\/(?:main|article)>/i);
-            const cleaned = decodeAndStripHtml(mainMatch ? mainMatch[1] : fetched.text).slice(0, 14000);
-            const looksBlocked = cleaned.length < 900 && AUTH_WALL_PATTERN.test(cleaned);
-            if (cleaned.length >= 160 && !looksBlocked) {
-              resolvedDescription = cleaned;
+            extractedViaAts = true;
+          }
+        } catch {
+          // Fall through cleanly to direct safe fetch below
+        }
+
+        if (!extractedViaAts) {
+          const fetched = await safePublicFetch(rawUrl, {
+            headers: {
+              'User-Agent': 'KaisifOS-JobVerifier/1.0 (+https://github.com)',
+              Accept: 'text/html,application/xhtml+xml,application/json',
+            },
+            timeoutMs: 3500,
+            maxRedirects: 3,
+          });
+
+          if (fetched.status === 404 || fetched.status === 410) {
+            listingRemovedHttp = true;
+            resolvedDescription = `${resolvedDescription}\nThis job posting is no longer available (HTTP ${fetched.status} — position has been filled or closed).`.trim();
+            fetchWarning = `Official posting URL returned HTTP ${fetched.status} — this listing appears to be closed or removed.`;
+          } else if (fetched.ok && fetched.text) {
+            const ldJobs = extractJsonLdJobPostings(fetched.text, fetched.finalUrl);
+            if (ldJobs.length > 0 && ldJobs[0].description.length >= 120) {
+              const j = ldJobs[0];
+              resolvedDescription = j.description.slice(0, 14000);
+              if (j.postedAt) detectedPostedAt = j.postedAt;
+              if (j.validThrough) detectedValidThrough = j.validThrough;
+              if (j.location && (!location || /^(not specified|remote|flexible|direct)/i.test(location))) {
+                location = j.location;
+              }
+              if (
+                j.salary &&
+                j.salary !== 'Direct Career Page' &&
+                (!salary || /^(not listed|not disclosed|direct|alert feed)/i.test(salary))
+              ) {
+                salary = j.salary;
+              }
               fetchedFromUrl = true;
             } else {
-              fetchWarning =
-                'This job page requires sign-in or blocks automated reading. Click "Paste JD" and paste the description text to verify all clauses.';
+              const mainMatch = fetched.text.match(/<(?:main|article)[^>]*>([\s\S]*?)<\/(?:main|article)>/i);
+              const cleaned = decodeAndStripHtml(mainMatch ? mainMatch[1] : fetched.text).slice(0, 14000);
+              const looksBlocked = cleaned.length < 900 && AUTH_WALL_PATTERN.test(cleaned);
+              if (cleaned.length >= 160 && !looksBlocked) {
+                resolvedDescription = cleaned;
+                fetchedFromUrl = true;
+              } else {
+                fetchWarning =
+                  'This job page requires sign-in or blocks automated reading. Click "Paste JD" and paste the description text to verify all clauses.';
+              }
             }
+          } else {
+            fetchWarning =
+              fetched.error ||
+              'Could not fetch that job URL directly. Click "Paste JD" to paste the description text and verify.';
           }
-        } else {
-          fetchWarning =
-            fetched.error ||
-            'Could not fetch that job URL directly. Click "Paste JD" to paste the description text and verify.';
         }
       } else if (resolvedDescription.length < 60) {
         fetchWarning =
@@ -190,6 +216,7 @@ export async function POST(req: NextRequest) {
     );
     const isOfflineFallback = /offline|deterministic|rubric/i.test(evaluation.engine_used || '');
 
+    const metricsVersion = computeMetricsVersionHash(profile.key_metrics);
     const patch = {
       location: verifiedLocation,
       salary: verifiedSalary,
@@ -204,6 +231,8 @@ export async function POST(req: NextRequest) {
       jdClauses: evaluation.jd_clauses,
       evaluationStatus: isOfflineFallback ? ('DETERMINISTIC_ONLY' as const) : ('LLM_SCORED' as const),
       needsLlmRetry: isOfflineFallback,
+      applyKit: null,
+      metricsVersion,
     };
 
     let persisted = false;

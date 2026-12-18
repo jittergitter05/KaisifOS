@@ -5,6 +5,7 @@ import {
   decodeAndStripHtml,
   evaluateHardEligibility,
   getSourceUrlPriority,
+  normalizeApplyUrl,
 } from './eligibility';
 import {
   deterministicEvaluateJob,
@@ -125,6 +126,7 @@ export function parseAlertEmailToJobs(
     const rawUrl = String(obj.url || obj.applyUrl || '').trim();
     const urlCheck = rawUrl ? validateSafePublicUrl(rawUrl, { allowLocalDev: false }) : { ok: false };
     const safeUrl = urlCheck.ok && urlCheck.url ? urlCheck.url.toString() : '';
+    const normUrlKey = safeUrl ? normalizeApplyUrl(safeUrl) : '';
     const location = decodeAndStripHtml(String(obj.location || 'Not specified')).trim().slice(0, 120);
     const salary = decodeAndStripHtml(String(obj.salary || 'Not listed')).trim().slice(0, 80);
     const description = decodeAndStripHtml(
@@ -135,7 +137,7 @@ export function parseAlertEmailToJobs(
     const source = inferPlatformLabel(safeUrl, String(obj.from || ''), String(obj.source || defaultSource));
     return [
       {
-        id: `${idPrefix}_${stableIngestHash(`${safeUrl}::${company}::${title}`)}`,
+        id: `${idPrefix}_${stableIngestHash(`${normUrlKey || safeUrl}::${company}::${title}`)}`,
         title,
         company,
         location,

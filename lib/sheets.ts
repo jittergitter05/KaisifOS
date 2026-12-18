@@ -1193,7 +1193,7 @@ export async function getAllSheetRows(): Promise<{
 export async function getPublicStats() {
   try {
     const { rows, mode, cloudError, richRecords } = await getAllSheetRows();
-    const dataRows = rows.slice(1).filter((r) => r[0]);
+    const dataRows = rows.slice(1).filter((r) => r[0] || r[1] || r[2]);
 
     const nowMs = Date.now();
     const weekAgoMs = nowMs - 7 * 24 * 60 * 60 * 1000;

@@ -433,16 +433,42 @@ export function scoreJobDeterministic(job, profile) {
     ? Math.min(48, raw)
     : raw;
 
-  const m1 = profile.key_metrics?.[0] || 'verified product & growth metrics';
-  const m2 = profile.key_metrics?.[1] || 'end-to-end execution velocity';
+  const placeholderMetricRe = /^(?:nothing|none|n\/?a|na|tbd|null|nil|undefined|todo|-+|verified profile proof|verified product & growth metrics|end-to-end execution velocity)$/i;
+  const cleanMetrics = (Array.isArray(profile.key_metrics) ? profile.key_metrics : [])
+    .map((m) => String(m || '').replace(/\s+/g, ' ').replace(/\.+$/, '').trim())
+    .filter((m) => m.length >= 6 && !placeholderMetricRe.test(m));
+  const m1 = cleanMetrics[0] || '';
+  const m2 = cleanMetrics[1] || '';
   const companyName = job.company?.display_name || 'your team';
 
   const displayLocation = jdClauses.verifiedLocation || job.location || 'Remote';
   const displaySalary = jdClauses.verifiedSalary ? ` · ${jdClauses.verifiedSalary}` : '';
   const topMissingSkillHint =
     jdClauses.missingExpectedSkills.length > 0
-      ? `Prep expected JD skills (${jdClauses.missingExpectedSkills.slice(0, 3).join(', ')}) and lead with ${m1}.`
-      : `Lead screening conversation with ${m1} and hands-on system execution.`;
+      ? m1
+        ? `Prep expected JD skills (${jdClauses.missingExpectedSkills.slice(0, 3).join(', ')}) and lead with ${m1}.`
+        : `Prep expected JD skills (${jdClauses.missingExpectedSkills.slice(0, 3).join(', ')}) with concrete project evidence.`
+      : m1
+      ? `Lead screening conversation with ${m1} and hands-on system execution.`
+      : `Lead screening conversation with relevant hands-on projects for ${job.title}.`;
+
+  const dmBody =
+    m1 && m2
+      ? `In my recent work, I delivered ${m1} and ${m2}. I'd welcome the chance to bring that exact execution to ${companyName}.`
+      : m1
+      ? `In my recent work, I delivered ${m1}. I'd welcome the chance to contribute directly to ${companyName}.`
+      : matchedSkills.length > 0
+      ? `I have hands-on experience across ${matchedSkills.slice(0, 3).join(', ')} and would love to contribute to ${companyName}.`
+      : `I'd welcome the chance to discuss how my background fits the ${job.title} role at ${companyName}.`;
+
+  const resumeAngle =
+    m1 && m2
+      ? `Lead summary with "${m1}" and "${m2}"`
+      : m1
+      ? `Lead summary with "${m1}"`
+      : matchedSkills.length > 0
+      ? `Tailor summary around ${matchedSkills.slice(0, 3).join(', ')} for ${job.title}`
+      : `Align summary and top projects directly to ${job.title} requirements`;
 
   return {
     score: finalScore,
@@ -465,10 +491,14 @@ export function scoreJobDeterministic(job, profile) {
     gap: !eligibility.eligible
       ? eligibility.reasons[0]
       : seniorityScore <= 7
-      ? `Role specifies multi-year experience; offset immediately with ${m2}.`
+      ? m2
+        ? `Role specifies multi-year experience; offset immediately with ${m2}.`
+        : m1
+        ? `Role specifies multi-year experience; offset immediately with ${m1}.`
+        : `Role specifies multi-year experience; highlight hands-on shipped work and fast ramp-up.`
       : topMissingSkillHint,
-    dm_draft: `Hi ${companyName} team — I saw the ${job.title} opening and wanted to reach out directly. In my recent work, I delivered ${m1} and ${m2}. I'd welcome the chance to bring that exact execution velocity to ${companyName}.`,
-    resume_angle: `Lead summary with "${m2}" and "${m1}"`,
+    dm_draft: `Hi ${companyName} team — I saw the ${job.title} opening and wanted to reach out directly. ${dmBody}`,
+    resume_angle: resumeAngle,
     relocation_note:
       eligibility.flags.workAuthBlocked || eligibility.flags.geoBlocked
         ? eligibility.reasons[0]
@@ -586,11 +616,14 @@ async function loadProfileForCli(sheets, auth, fallbackPath) {
       const raw = res.data.values?.[0]?.[0];
       if (typeof raw === 'string' && raw.trim().startsWith('{')) {
         const cloudProfile = JSON.parse(raw);
-        const merged = { ...localProfile, ...cloudProfile };
-        if (localProfile.open_to_relocation === false && cloudProfile.open_to_relocation === true) {
-          merged.open_to_relocation = false;
-          if (merged.relocation_preference) merged.relocation_preference.willing = false;
-        }
+        const merged = {
+          ...localProfile,
+          ...cloudProfile,
+          ats_companies: {
+            ...localProfile.ats_companies,
+            ...(cloudProfile.ats_companies || {}),
+          },
+        };
         console.log('[Scout] Loaded active candidate profile from Google Sheets Profile!A1.');
         return merged;
       }
@@ -914,9 +947,9 @@ export async function fetchRemotiveJobs(profile) {
 export async function fetchFreeHireAtsJobs(profile) {
   const jobs = [];
   const atsConfig = profile?.ats_companies || {
-    greenhouse: ['razorpay', 'postman', 'stripe', 'vercel', 'cloudflare'],
-    lever: ['zepto', 'cred', 'mistral'],
-    ashby: ['linear', 'posthog', 'supabase', 'langchain'],
+    greenhouse: ['razorpaysoftwareprivatelimited', 'groww', 'stripe', 'vercel', 'cloudflare', 'rubrik'],
+    lever: ['cred', 'meesho'],
+    ashby: ['linear', 'posthog', 'supabase', 'langchain', 'raycast', 'mistral'],
   };
 
   // 4A. Optional self-hosted strelov1/freehire endpoint (SSRF-guarded)

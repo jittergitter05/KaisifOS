@@ -6,7 +6,7 @@ import {
   LOCKED_COOKIE_NAME,
   readAuthTokenFromCookies,
 } from '@/lib/auth';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { generateUnifiedApplyKitPack } from '@/lib/tailor-engine';
 import { isNeonPostgresConfigured, updateNeonJobFields } from '@/lib/neon-db.js';
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`apply-kit:${ip}`, 30, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`apply-kit:${ip}`, 30, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },

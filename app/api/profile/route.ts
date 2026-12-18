@@ -19,7 +19,7 @@ import {
   type WorkdayBoardTarget,
 } from '@/lib/profile';
 import { sanitizeHttpUrl, validateSafePublicUrl } from '@/lib/utils';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { siteConfig } from '@/config/site';
 
 function sanitizeStringArray(val: unknown, fallback: string[] = []): string[] {
@@ -72,7 +72,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`profile:write:${ip}`, 30, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`profile:write:${ip}`, 30, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },
@@ -175,14 +175,34 @@ export async function POST(request: NextRequest) {
       ? body.relocation_preference.willing
       : Boolean(syncedOpenReloc);
 
+    const emailStr = String(body.email ?? current.email ?? '').trim().slice(0, 120);
+    if (emailStr && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailStr)) {
+      return NextResponse.json({ error: 'Please provide a valid email address.' }, { status: 400 });
+    }
+
+    const rawLpa = Number(body.min_salary_lpa ?? current.min_salary_lpa ?? 8);
+    const rawUsd = Number(body.min_salary_usd_annual ?? current.min_salary_usd_annual ?? 30000);
+    const rawExp = Number(body.experience_years ?? current.experience_years ?? 0);
+    const safeLpa = Number.isFinite(rawLpa) ? Math.max(0, Math.min(500, rawLpa)) : (current.min_salary_lpa ?? 8);
+    const safeUsd = Number.isFinite(rawUsd) ? Math.max(0, Math.min(2_000_000, rawUsd)) : (current.min_salary_usd_annual ?? 30000);
+    const safeExp = Number.isFinite(rawExp) ? Math.max(0, Math.min(50, rawExp)) : (current.experience_years ?? 0);
+
+    const derivedGeoScope =
+      requestedGeoScope ??
+      (typeof body.open_to_relocation === 'boolean' && body.open_to_relocation !== current.open_to_relocation
+        ? body.open_to_relocation
+          ? 'relocate_india'
+          : 'target_cities_and_india_remote'
+        : current.geo_scope);
+
     const updatedProfile: CandidateProfile = {
       system_name: String(body.system_name || current.system_name || siteConfig.name).trim().slice(0, 80),
       name: String(body.name).trim().slice(0, 120),
-      email: String(body.email ?? current.email ?? '').trim().slice(0, 120),
+      email: emailStr,
       target_roles: sanitizeStringArray(body.target_roles, current.target_roles),
       target_cities: sanitizeStringArray(body.target_cities, current.target_cities),
       open_to_relocation: syncedOpenReloc,
-      geo_scope: requestedGeoScope ?? current.geo_scope,
+      geo_scope: derivedGeoScope,
       enable_internshala:
         typeof body.enable_internshala === 'boolean'
           ? body.enable_internshala
@@ -206,15 +226,9 @@ export async function POST(request: NextRequest) {
           current.relocation_preference?.avoid
         ),
       },
-      min_salary_lpa: Math.max(0, Number(body.min_salary_lpa ?? current.min_salary_lpa ?? 8)),
-      min_salary_usd_annual: Math.max(
-        0,
-        Number(body.min_salary_usd_annual ?? current.min_salary_usd_annual ?? 30000)
-      ),
-      experience_years: Math.max(
-        0,
-        Math.min(50, Number(body.experience_years ?? current.experience_years ?? 0))
-      ),
+      min_salary_lpa: safeLpa,
+      min_salary_usd_annual: safeUsd,
+      experience_years: safeExp,
       experience_level: String(body.experience_level ?? current.experience_level ?? 'Fresher / Entry Level')
         .trim()
         .slice(0, 120),

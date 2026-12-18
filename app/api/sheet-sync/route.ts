@@ -34,7 +34,7 @@ import { getCandidateProfileAsync } from '@/lib/profile';
 import { deterministicEvaluateJob } from '@/lib/llm';
 import { computePipelineStats } from '@/lib/stats';
 import { buildCanonicalJobKey, detectSource, sanitizeHttpUrl } from '@/lib/utils';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 
 const ALLOWED_STATUSES = new Set([
   'NEW',
@@ -165,7 +165,7 @@ export async function POST(request: NextRequest) {
   }
 
   const ip = extractClientIp(request.headers);
-  const limit = checkRateLimit(`sheet-sync:write:${ip}`, 120, 5 * 60 * 1000);
+  const limit = await checkRateLimitAsync(`sheet-sync:write:${ip}`, 120, 5 * 60 * 1000);
   if (!limit.allowed) {
     return NextResponse.json(
       { error: `Rate limit exceeded. Retry in ${limit.retryAfterSeconds}s.` },
@@ -219,15 +219,18 @@ export async function POST(request: NextRequest) {
         ? (await getNeonPipelineJobs({ includeRetryPending: true })) || []
         : [];
       let updatedCount = 0;
+      const badPlaceholderRe = /\[Hiring Manager|\[Your Name|\[Candidate|\[Recruiter|\bNothing\b|\.\.|I was impressed by your/i;
+      const hasLiteralNothingRe = /\bNothing\b/;
       for (const job of jobsList) {
+        if (job.status === 'REJECTED') continue;
+        const combined = `${job.dm || ''} ${job.emailDraft || ''} ${job.resumeAngle || ''} ${job.reasons || ''}`;
         const hasPlaceholder =
-          /\[Hiring Manager|\[Your Name|\[Candidate|\bNothing\b|\.\./i.test(
-            `${job.dm || ''} ${job.emailDraft || ''} ${job.resumeAngle || ''} ${job.reasons || ''}`
-          );
+          /\[Hiring Manager|\[Your Name|\[Candidate|\[Recruiter|\.\.|I was impressed by your/i.test(combined) ||
+          hasLiteralNothingRe.test(combined);
         const versionMismatch = Boolean(job.metricsVersion && job.metricsVersion !== currentMetricsVer);
         const legacyUnversioned = !job.metricsVersion;
         if (!hasPlaceholder && !versionMismatch && !legacyUnversioned) continue;
-        if (job.status === 'REJECTED') continue;
+
         const fresh = deterministicEvaluateJob(
           {
             title: job.title,
@@ -238,13 +241,22 @@ export async function POST(request: NextRequest) {
           },
           profile
         );
+        const existingReasons = String(job.reasons || '').trim();
+        const keepExistingReasons =
+          existingReasons.length > 0 &&
+          !badPlaceholderRe.test(existingReasons) &&
+          !hasLiteralNothingRe.test(existingReasons);
+        const formattedEmailDraft = fresh.cold_email_body
+          ? `Subject: ${fresh.cold_email_subject}\n\n${fresh.cold_email_body}`
+          : '';
         const ok = await updateNeonJobFields(
           { id: job.id, canonicalKey: job.canonicalKey },
           {
             dm: fresh.dm_draft,
-            emailDraft: fresh.cold_email_body,
+            emailDraft: formattedEmailDraft,
             resumeAngle: fresh.resume_angle,
-            reasons: fresh.match_reasons.join(' | '),
+            reasons: keepExistingReasons ? existingReasons : fresh.match_reasons.join(' | '),
+            applyKit: null,
             metricsVersion: currentMetricsVer,
           }
         );

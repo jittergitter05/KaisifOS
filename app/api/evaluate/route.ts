@@ -8,7 +8,7 @@ import {
 } from '@/lib/auth';
 import { getCandidateProfileAsync } from '@/lib/profile';
 import { evaluateJobWithFreeChain } from '@/lib/llm';
-import { checkRateLimit, extractClientIp } from '@/lib/rate-limit';
+import { checkRateLimitAsync, extractClientIp } from '@/lib/rate-limit';
 import { extractSingleJobFromUrl } from '@/lib/career-scraper';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       cookieStore.get(LOCKED_COOKIE_NAME)?.value
     );
     const ip = extractClientIp(req.headers);
-    const limitResult = checkRateLimit(
+    const limitResult = await checkRateLimitAsync(
       `evaluate:${isAuthed ? 'auth' : 'pub'}:${ip}`,
       isAuthed ? 120 : 25,
       5 * 60 * 1000

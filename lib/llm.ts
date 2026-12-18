@@ -654,6 +654,7 @@ CRITICAL GROUNDING RULES:
 - NEVER invent candidate metrics, employers, percentages, years of experience, or tools that are not explicitly listed under CANDIDATE PROFILE.
 - Distinguish between "verified_claims" (directly in CANDIDATE PROFILE) and "inferred_transfers" (adjacent transferable capabilities).
 - PLACEHOLDER BAN: NEVER write "[Hiring Manager Name]", "[Recruiter Name]", "[Your Name]", "[Candidate Name]", "TBD", "N/A", or "Nothing". When no recipient name is known, write "Hi ${job.company || 'team'}".
+- CANDIDATE POV RULE: Write ALL outreach drafts (dm_draft, outreach_tones, cold_email_body) strictly FROM ${profile.name} (the candidate) TO ${job.company || 'the hiring team'}. NEVER greet ${profile.name} or write recruiter-to-candidate phrases like "I was impressed by your..." or "your background caught my eye".
 - VERIFIED LOCATION RULE: Treat "${job.location || 'Unspecified'}" as the canonical listing location in match_reasons and gap unless the JD body proves an explicit hard restriction. NEVER claim this role is located in a contradictory city.
 
 CANDIDATE PROFILE:
@@ -837,8 +838,25 @@ Return JSON with exact evidence-first key order:
       profile.name
     );
 
-    const sanitizedWarmFounder = stripTemplatePlaceholders(warmFounder, profile.name);
-    const sanitizedDmDraft = stripTemplatePlaceholders(strOr(parsed.dm_draft, sanitizedWarmFounder), profile.name);
+    const firstNameToken = (profile.name || '').trim().split(/\s+/)[0] || '';
+    const isInvertedRecruiterPov = (text: string): boolean => {
+      const s = String(text || '').trim();
+      if (!s) return false;
+      if (firstNameToken.length >= 3 && new RegExp(`^(?:hi|hello|hey|dear)\\s+${firstNameToken}\\b`, 'i').test(s)) {
+        return true;
+      }
+      if (/\b(?:i was impressed by your|your background caught my eye|we would love to invite you|we're hiring and your profile)\b/i.test(s)) {
+        return true;
+      }
+      return false;
+    };
+    const guardPov = (text: string, fallback: string): string => {
+      const cleaned = stripTemplatePlaceholders(text, profile.name);
+      return isInvertedRecruiterPov(cleaned) ? fallback : cleaned;
+    };
+
+    const sanitizedWarmFounder = guardPov(warmFounder, baseline.outreach_tones.warm_founder);
+    const sanitizedDmDraft = guardPov(strOr(parsed.dm_draft, sanitizedWarmFounder), sanitizedWarmFounder);
 
     return {
       score: reconciledScore,
@@ -867,11 +885,11 @@ Return JSON with exact evidence-first key order:
       dm_draft: sanitizedDmDraft,
       outreach_tones: {
         warm_founder: sanitizedWarmFounder,
-        direct_metric: stripTemplatePlaceholders(strOr(rawTones.direct_metric, baseline.outreach_tones.direct_metric), profile.name),
-        peer_builder: stripTemplatePlaceholders(strOr(rawTones.peer_builder, baseline.outreach_tones.peer_builder), profile.name),
+        direct_metric: guardPov(strOr(rawTones.direct_metric, baseline.outreach_tones.direct_metric), baseline.outreach_tones.direct_metric),
+        peer_builder: guardPov(strOr(rawTones.peer_builder, baseline.outreach_tones.peer_builder), baseline.outreach_tones.peer_builder),
       },
       cold_email_subject: stripTemplatePlaceholders(strOr(parsed.cold_email_subject, baseline.cold_email_subject), profile.name),
-      cold_email_body: stripTemplatePlaceholders(strOr(parsed.cold_email_body, baseline.cold_email_body), profile.name),
+      cold_email_body: guardPov(strOr(parsed.cold_email_body, baseline.cold_email_body), baseline.cold_email_body),
       resume_angle: stripTemplatePlaceholders(strOr(parsed.resume_angle, baseline.resume_angle), profile.name),
       relocation_note:
         eligibility.flags.workAuthBlocked || eligibility.flags.geoBlocked
