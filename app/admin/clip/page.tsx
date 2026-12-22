@@ -300,7 +300,7 @@ export default function ClipJobPage() {
   };
 
   return (
-    <div className="flex flex-col flex-1 w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC]">
+    <div className="flex flex-col flex-1 w-full bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-900 dark:text-[var(--text-primary)]">
       <div className="flex-1 py-6 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full pb-24 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
           <div>
@@ -316,13 +316,13 @@ export default function ClipJobPage() {
           <div className="flex items-center gap-2.5 shrink-0">
             <Link
               href="/admin/settings"
-              className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
+              className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors"
             >
               Bookmarklet &amp; Apps Script Setup
             </Link>
             <Link
               href="/admin/tracker"
-              className="px-3 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+              className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
             >
               Pipeline Tracker <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -348,9 +348,9 @@ export default function ClipJobPage() {
           </div>
         )}
 
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 p-1 rounded-md">
+        <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-subtle)] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-1 bg-white dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 p-1 rounded-md">
               <button
                 type="button"
                 onClick={() => setMode('job_form')}
@@ -413,7 +413,7 @@ export default function ClipJobPage() {
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="e.g. Associate Product Manager"
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
@@ -426,7 +426,7 @@ export default function ClipJobPage() {
                       value={company}
                       onChange={(e) => setCompany(e.target.value)}
                       placeholder="e.g. Darwinbox, Razorpay, ServiceNow"
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
@@ -446,7 +446,7 @@ export default function ClipJobPage() {
                           }
                         }}
                         placeholder="https://www.naukri.com/job-listings-..."
-                        className="flex-1 min-w-0 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="flex-1 min-w-0 bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                       <Button
                         type="button"
@@ -485,7 +485,7 @@ export default function ClipJobPage() {
                         value={location}
                         onChange={(e) => setLocation(e.target.value)}
                         placeholder="Hyderabad, India"
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -497,7 +497,7 @@ export default function ClipJobPage() {
                         value={salary}
                         onChange={(e) => setSalary(e.target.value)}
                         placeholder="₹10–14 LPA"
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
@@ -512,7 +512,7 @@ export default function ClipJobPage() {
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Paste role responsibilities, required skills, experience band, or let auto-enrichment fetch the public URL if left short..."
-                    className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </>
@@ -528,7 +528,7 @@ export default function ClipJobPage() {
                       value={emailFrom}
                       onChange={(e) => setEmailFrom(e.target.value)}
                       placeholder="alerts@naukri.com or jobs-noreply@linkedin.com"
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
@@ -540,7 +540,7 @@ export default function ClipJobPage() {
                       value={emailSubject}
                       onChange={(e) => setEmailSubject(e.target.value)}
                       placeholder="e.g. 5 New Associate Product Manager jobs in Hyderabad"
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -554,7 +554,7 @@ export default function ClipJobPage() {
                     value={emailBody}
                     onChange={(e) => setEmailBody(e.target.value)}
                     placeholder="Paste full Naukri / LinkedIn / Wellfound digest email text or HTML..."
-                    className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs font-mono text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -601,7 +601,7 @@ export default function ClipJobPage() {
               <Button
                 type="submit"
                 disabled={submitting}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium px-5 py-2"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium px-5 py-2"
               >
                 {submitting ? (
                   <>
@@ -628,7 +628,7 @@ export default function ClipJobPage() {
 
         {result && (
           <section className="space-y-4">
-            <div className="bg-white dark:bg-[#111827] border border-emerald-300 dark:border-emerald-800/70 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="bg-white dark:bg-[var(--bg-card)] border border-emerald-300 dark:border-emerald-800/70 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>
@@ -638,7 +638,7 @@ export default function ClipJobPage() {
                   <strong>{result.queuedForRetry}</strong>
                 </span>
               </div>
-              <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
+              <span className="text-[11px] font-mono px-2.5 py-1 rounded bg-slate-100 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">
                 Store: {result.persistenceMode}
               </span>
             </div>
@@ -646,7 +646,7 @@ export default function ClipJobPage() {
             {result.results.map((item) => (
               <div
                 key={item.id + item.canonicalKey}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
+                className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-4"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3.5">
                   <div className="space-y-1">
@@ -667,7 +667,7 @@ export default function ClipJobPage() {
                       <div className="text-lg font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
                         {item.score}/100
                       </div>
-                      <div className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         {item.engineUsed || item.evaluationStatus}
                       </div>
                     </div>
@@ -692,7 +692,7 @@ export default function ClipJobPage() {
                 )}
 
                 {item.jdClauses && (
-                  <div className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 space-y-2 text-xs">
+                  <div className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400">
                       <span>JD Clauses Verified</span>
                       <span>{item.jdClauses.jdReadStatus.replace('_', ' ')}</span>
@@ -756,7 +756,7 @@ export default function ClipJobPage() {
                 )}
 
                 {item.dmDraft && (
-                  <div className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 space-y-2">
+                  <div className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                         Outreach DM Draft

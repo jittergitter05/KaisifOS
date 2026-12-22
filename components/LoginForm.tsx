@@ -77,8 +77,8 @@ export default function LoginForm({
   };
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] items-center justify-center p-6">
-      <div className="w-full max-w-md bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-8 space-y-6">
+    <div className="flex flex-col min-h-screen w-full bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-900 dark:text-[var(--text-primary)] items-center justify-center p-6">
+      <div className="w-full max-w-md bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-8 space-y-6">
         <div className="pb-5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center justify-between">
             <Link
@@ -107,7 +107,7 @@ export default function LoginForm({
               type="button"
               onClick={handleQuickLocalAccess}
               disabled={loading}
-              className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+              className="w-full bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] font-medium py-2.5 px-4 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {loading ? 'Opening Workspace...' : 'Enter Local Workspace'}
               <ArrowRight className="h-3.5 w-3.5" />
@@ -140,7 +140,7 @@ export default function LoginForm({
               name="username"
               type="text"
               autoComplete="username"
-              className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 transition-colors"
+              className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-lg px-3.5 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 transition-colors"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               disabled={loading}
@@ -160,7 +160,7 @@ export default function LoginForm({
                 name="password"
                 type={showPass ? 'text' : 'password'}
                 autoComplete="current-password"
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-lg pl-3.5 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 transition-colors"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-lg pl-3.5 pr-10 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500 transition-colors"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
@@ -180,7 +180,7 @@ export default function LoginForm({
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-medium py-2.5 px-4 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+            className="w-full bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] font-medium py-2.5 px-4 rounded-lg text-xs transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
           >
             <KeyRound className="h-3.5 w-3.5" />
             {loading ? 'Signing in...' : 'Sign In'}

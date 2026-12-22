@@ -201,10 +201,10 @@ export default function CommandPalette({
       aria-label="Quick search"
     >
       <div
-        className="w-full max-w-lg bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
+        className="w-full max-w-lg bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F]">
+        <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-subtle)]">
           <Search className="h-4 w-4 text-slate-400 shrink-0" />
           <input
             autoFocus
@@ -309,7 +309,7 @@ export default function CommandPalette({
           )}
         </div>
 
-        <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
+        <div className="px-4 py-2 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-subtle)] flex items-center justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
           <span>↑↓ Navigate · ↵ Run · Esc Close</span>
           <span>⌘K / Ctrl+K</span>
         </div>

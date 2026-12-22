@@ -715,7 +715,7 @@ export default function ProfileWorkspacePage() {
               type="button"
               onClick={() => saveProfile()}
               disabled={saving}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium h-8 px-4 shrink-0"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium h-8 px-4 shrink-0"
             >
               <Save className="h-3.5 w-3.5 mr-1.5" />
               {saving ? 'Saving...' : 'Save Changes'}
@@ -810,7 +810,7 @@ export default function ProfileWorkspacePage() {
       {/* TAB 1: RESUME & PROOF */}
       {activeTab === 'resume' && (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -828,7 +828,7 @@ export default function ProfileWorkspacePage() {
                   Open Resume Studio
                   <ExternalLink className="h-3 w-3" />
                 </Link>
-                <label className="px-3.5 py-2 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer">
+                <label className="px-3.5 py-2 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] inline-flex items-center gap-1.5 cursor-pointer">
                   <Upload className="h-3.5 w-3.5" />
                   {parsing ? 'Reading...' : 'Upload PDF'}
                   <input
@@ -848,7 +848,7 @@ export default function ProfileWorkspacePage() {
                 value={driveLink}
                 onChange={(e) => setDriveLink(e.target.value)}
                 placeholder="Or paste public Google Drive / Docs resume link..."
-                className="sm:col-span-9 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="sm:col-span-9 bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
               <Button
                 type="button"
@@ -866,11 +866,11 @@ export default function ProfileWorkspacePage() {
               value={resumeText}
               onChange={(e) => setResumeText(e.target.value)}
               placeholder="Or paste plain resume text here..."
-              className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+              className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -883,7 +883,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, name: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
@@ -897,7 +897,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, email: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div>
@@ -911,7 +911,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, portfolio: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -927,7 +927,7 @@ export default function ProfileWorkspacePage() {
                           Application Autofill Details (private — used by Copy Autofill Packet)
                         </h3>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums border ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums border ${
                             readiness.pct >= 90
                               ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                               : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
@@ -947,7 +947,7 @@ export default function ProfileWorkspacePage() {
               })()}
 
               {/* Original Resume PDF Vault (<= 2 MB) */}
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] p-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs min-w-0">
                   <div className="font-medium text-slate-900 dark:text-white">
                     Original Resume PDF Vault (≤ 2 MB)
@@ -959,7 +959,7 @@ export default function ProfileWorkspacePage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <label className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer">
+                  <label className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] inline-flex items-center gap-1.5 cursor-pointer">
                     <Upload className="h-3.5 w-3.5" />
                     {uploadingPdfVault ? 'Saving...' : pdfMeta.exists ? 'Replace PDF' : 'Save PDF to Vault'}
                     <input
@@ -997,7 +997,7 @@ export default function ProfileWorkspacePage() {
                     <>
                       <a
                         href="/api/resume/file"
-                        className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                        className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
                       >
                         <Download className="h-3.5 w-3.5" /> Download
                       </a>
@@ -1028,7 +1028,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, first_name: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1038,7 +1038,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, last_name: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="tel"
@@ -1048,7 +1048,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, phone: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1058,7 +1058,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, country: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1068,7 +1068,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, current_city: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="url"
@@ -1078,7 +1078,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, linkedin_url: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1088,7 +1088,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, current_company: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1098,7 +1098,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, current_designation: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1108,7 +1108,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, notice_period: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1118,7 +1118,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, current_ctc_lpa: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="text"
@@ -1128,7 +1128,7 @@ export default function ProfileWorkspacePage() {
                     setProfile({ ...profile, eeo_gender: e.target.value });
                     setHasUnsavedChanges(true);
                   }}
-                  className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                  className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -1158,7 +1158,7 @@ export default function ProfileWorkspacePage() {
                     {(profile.work_history || []).map((entry, idx) => (
                       <div
                         key={idx}
-                        className="animate-pop-in grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0B0F17] p-2.5"
+                        className="animate-pop-in grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[var(--bg-canvas)] p-2.5"
                       >
                         <input
                           type="text"
@@ -1170,7 +1170,7 @@ export default function ProfileWorkspacePage() {
                             setProfile({ ...profile, work_history: next });
                             setHasUnsavedChanges(true);
                           }}
-                          className="sm:col-span-3 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-3 bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
                         />
                         <input
                           type="text"
@@ -1182,7 +1182,7 @@ export default function ProfileWorkspacePage() {
                             setProfile({ ...profile, work_history: next });
                             setHasUnsavedChanges(true);
                           }}
-                          className="sm:col-span-3 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-3 bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
                         />
                         <input
                           type="text"
@@ -1194,7 +1194,7 @@ export default function ProfileWorkspacePage() {
                             setProfile({ ...profile, work_history: next });
                             setHasUnsavedChanges(true);
                           }}
-                          className="sm:col-span-2 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
+                          className="sm:col-span-2 bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs"
                         />
                         <input
                           type="text"
@@ -1207,9 +1207,9 @@ export default function ProfileWorkspacePage() {
                             setProfile({ ...profile, work_history: next });
                             setHasUnsavedChanges(true);
                           }}
-                          className="sm:col-span-2 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          className="sm:col-span-2 bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded px-2.5 py-1.5 text-xs disabled:opacity-60"
                         />
-                        <label className="sm:col-span-1 flex items-center gap-1 text-[10px] text-slate-500 cursor-pointer">
+                        <label className="sm:col-span-1 flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={Boolean(entry.current)}
@@ -1272,7 +1272,7 @@ export default function ProfileWorkspacePage() {
                   setHasUnsavedChanges(true);
                 }}
                 placeholder="Upload your resume above to auto-extract quantified achievements, or enter one metric per line (e.g. Increased checkout conversion by 18% across 25k users)."
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -1306,7 +1306,7 @@ export default function ProfileWorkspacePage() {
                   setHasUnsavedChanges(true);
                 }}
                 placeholder="Upload your resume above to auto-populate skills from your Skills & Experience sections, or enter comma-separated skills."
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -1316,7 +1316,7 @@ export default function ProfileWorkspacePage() {
       {/* TAB 2: TARGET ROLES & PAY */}
       {activeTab === 'targeting' && (
         <div className="space-y-6">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
@@ -1329,7 +1329,7 @@ export default function ProfileWorkspacePage() {
                     setRolesText(e.target.value);
                     setHasUnsavedChanges(true);
                   }}
-                  className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 leading-relaxed focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -1346,7 +1346,7 @@ export default function ProfileWorkspacePage() {
                       setHasUnsavedChanges(true);
                     }}
                     placeholder="Hyderabad, Remote"
-                    className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
@@ -1364,7 +1364,7 @@ export default function ProfileWorkspacePage() {
                         setProfile({ ...profile, experience_years: Number(e.target.value) || 0 });
                         setHasUnsavedChanges(true);
                       }}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
@@ -1378,7 +1378,7 @@ export default function ProfileWorkspacePage() {
                         setProfile({ ...profile, experience_level: e.target.value });
                         setHasUnsavedChanges(true);
                       }}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -1396,7 +1396,7 @@ export default function ProfileWorkspacePage() {
                         setProfile({ ...profile, min_salary_lpa: Number(e.target.value) || 8 });
                         setHasUnsavedChanges(true);
                       }}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <div>
@@ -1415,7 +1415,7 @@ export default function ProfileWorkspacePage() {
                         });
                         setHasUnsavedChanges(true);
                       }}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
@@ -1434,7 +1434,7 @@ export default function ProfileWorkspacePage() {
                           className={`flex items-start gap-2.5 p-2.5 rounded-lg border text-xs cursor-pointer transition-colors ${
                             selected
                               ? 'border-emerald-500/70 bg-emerald-50/70 dark:bg-emerald-950/25'
-                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] hover:border-slate-300 dark:hover:border-slate-700'
+                              : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] hover:border-slate-300 dark:hover:border-slate-700'
                           }`}
                         >
                           <input
@@ -1521,7 +1521,7 @@ export default function ProfileWorkspacePage() {
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-3">
             <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
               Quick-Start Role Presets
             </h2>
@@ -1563,7 +1563,7 @@ export default function ProfileWorkspacePage() {
                       );
                     }
                   }}
-                  className="text-left p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 transition-colors cursor-pointer"
+                  className="text-left p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-canvas)] hover:border-emerald-500 transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
                     {meta.label}
@@ -1582,7 +1582,7 @@ export default function ProfileWorkspacePage() {
       {activeTab === 'sources' && (
         <div className="space-y-6">
           {/* Add Any Company Career URL */}
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
             <div>
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
                 Add a Company Career Page
@@ -1603,20 +1603,20 @@ export default function ProfileWorkspacePage() {
                   setProbePreview(null);
                 }}
                 placeholder="https://company.com/careers or https://boards.greenhouse.io/company"
-                className="sm:col-span-6 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="sm:col-span-6 bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
               <input
                 type="text"
                 value={newCompany}
                 onChange={(e) => setNewCompany(e.target.value)}
                 placeholder="Company name (auto-filled)"
-                className="sm:col-span-3 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="sm:col-span-3 bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
               <select
                 aria-label="Region tag"
                 value={newRegion}
                 onChange={(e) => setNewRegion(e.target.value)}
-                className="sm:col-span-3 bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="sm:col-span-3 bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               >
                 <option value="Hyderabad">Hyderabad</option>
                 <option value="India">India</option>
@@ -1643,7 +1643,7 @@ export default function ProfileWorkspacePage() {
                 type="button"
                 onClick={saveNewSource}
                 disabled={probing || !newUrl.trim()}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs h-8"
               >
                 <Plus className="h-3.5 w-3.5 mr-1.5" /> Save Career Page
               </Button>
@@ -1669,7 +1669,7 @@ export default function ProfileWorkspacePage() {
             />
 
             {probePreview && (
-              <div className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+              <div className="p-4 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-medium text-slate-900 dark:text-white">
                     {probePreview.companyName} ·{' '}
@@ -1699,7 +1699,7 @@ export default function ProfileWorkspacePage() {
               {packs.map((pack) => (
                 <div
                   key={pack.id}
-                  className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3"
+                  className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between gap-3"
                 >
                   <div>
                     <div className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -1713,7 +1713,7 @@ export default function ProfileWorkspacePage() {
                     type="button"
                     onClick={() => importStarterPack(pack.id)}
                     disabled={importingPackId === pack.id}
-                    className="w-full px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 text-slate-800 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                    className="w-full px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] hover:border-emerald-500 text-slate-800 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {importingPackId === pack.id
                       ? 'Adding pack...'
@@ -1725,7 +1725,7 @@ export default function ProfileWorkspacePage() {
           )}
 
           {/* Tracked Company Sources Table */}
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
             <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-slate-900 dark:text-white">
@@ -1762,7 +1762,7 @@ export default function ProfileWorkspacePage() {
 
             <table className="w-full text-left border-collapse responsive-table">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-subtle)] text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   <th scope="col" className="py-2.5 px-5">Company</th>
                   <th scope="col" className="py-2.5 px-3">Detected Format</th>
                   <th scope="col" className="py-2.5 px-3">Status</th>
@@ -1869,7 +1869,7 @@ export default function ProfileWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => removeSource(src.id)}
-                            className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-rose-600 cursor-pointer"
+                            className="p-1.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 cursor-pointer"
                             title="Remove source"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -1890,7 +1890,7 @@ export default function ProfileWorkspacePage() {
         ref={previewDialogRef}
         aria-labelledby="resume-preview-title"
         onClose={() => setResumePreview(null)}
-        className="w-full max-w-xl m-auto p-0 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl text-left text-slate-900 dark:text-slate-100"
+        className="w-full max-w-xl m-auto p-0 rounded-xl bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 shadow-2xl text-left text-slate-900 dark:text-slate-100"
       >
         {resumePreview && (
           <div className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -1932,7 +1932,7 @@ export default function ProfileWorkspacePage() {
               )}
 
               {resumePreview.warnings.length > 0 && (
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
                   {resumePreview.warnings.join(' · ')}
                 </div>
               )}
@@ -2066,7 +2066,7 @@ export default function ProfileWorkspacePage() {
               )}
             </div>
 
-            <div className="px-5 py-3.5 flex items-center justify-end gap-2 bg-slate-50 dark:bg-[#0D131F]">
+            <div className="px-5 py-3.5 flex items-center justify-end gap-2 bg-slate-50 dark:bg-[var(--bg-subtle)]">
               <Button
                 type="button"
                 variant="outline"
@@ -2079,7 +2079,7 @@ export default function ProfileWorkspacePage() {
                 type="button"
                 onClick={() => applyParsedResume()}
                 disabled={saving}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs h-8"
               >
                 <Save className="h-3.5 w-3.5 mr-1.5" />
                 Apply &amp; Save Profile

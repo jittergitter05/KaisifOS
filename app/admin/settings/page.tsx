@@ -457,7 +457,7 @@ export default function SettingsPage() {
 
       {/* Clear Fork Template vs Live Configured Instance Card */}
       {audit.instanceStatus && (
-        <div className="animate-pop-in bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
+        <div className="animate-pop-in bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -465,7 +465,7 @@ export default function SettingsPage() {
                   Instance Mode: {audit.instanceStatus.modeLabel}
                 </h2>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wide border ${
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wide border ${
                     audit.instanceStatus.mode === 'live-configured'
                       ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                       : audit.instanceStatus.mode === 'partial-setup'
@@ -501,7 +501,7 @@ export default function SettingsPage() {
                     window.setTimeout(() => setCopiedKey(null), 1800);
                   }
                 }}
-                className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
               >
                 {copiedKey === 'env_tpl' ? (
                   <>
@@ -518,7 +518,7 @@ export default function SettingsPage() {
 
           <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-[#0D131F] text-[11px] text-slate-500 dark:text-slate-400">
+              <thead className="bg-slate-50 dark:bg-[var(--bg-subtle)] text-[11px] text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="px-3 py-2 font-medium">Layer</th>
                   <th className="px-3 py-2 font-medium">Fork Template (in Git)</th>
@@ -560,7 +560,7 @@ export default function SettingsPage() {
       {/* 4 Calm Plain-English Health Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Card 1: OpenRouter Free-Only Pool */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -596,8 +596,8 @@ export default function SettingsPage() {
               </p>
             )}
             {audit.openRouter.telemetry && audit.openRouter.telemetry.length > 0 && (
-              <div className="mt-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-2.5 space-y-1">
-                <div className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
+              <div className="mt-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] p-2.5 space-y-1">
+                <div className="text-[11px] uppercase tracking-wider font-semibold text-slate-500 dark:text-slate-400">
                   Recent Free-Pool Telemetry
                 </div>
                 <div className="space-y-1 max-h-28 overflow-y-auto">
@@ -650,7 +650,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Card 2: Neon Database + Sheets Import */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -687,7 +687,7 @@ export default function SettingsPage() {
               type="button"
               onClick={() => runWorkspaceCleanup(true)}
               disabled={maintBusy !== null}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+              className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs h-8"
             >
               {maintBusy === 'cleanup' ? (
                 <>
@@ -739,7 +739,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleMigrateFromSheets}
                 disabled={migrating || importingFile}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs h-8"
+                className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs h-8"
               >
                 {migrating ? (
                   <>
@@ -784,7 +784,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Card 3: Direct Career Page Scanner */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -823,7 +823,7 @@ export default function SettingsPage() {
         </div>
 
         {/* Card 4: Gmail Sync & Workspace Security */}
-        <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
+        <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white flex items-center gap-2">
@@ -858,7 +858,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Collapsed Developer & Automation Setup */}
-      <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+      <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
         <button
           type="button"
           onClick={() => setDevOpen((v) => !v)}
@@ -873,9 +873,9 @@ export default function SettingsPage() {
             </div>
           </div>
           {devOpen ? (
-            <ChevronDown className="h-4 w-4 text-slate-500 shrink-0" />
+            <ChevronDown className="h-4 w-4 text-slate-600 dark:text-slate-400 shrink-0" />
           ) : (
-            <ChevronRight className="h-4 w-4 text-slate-500 shrink-0" />
+            <ChevronRight className="h-4 w-4 text-slate-600 dark:text-slate-400 shrink-0" />
           )}
         </button>
 
@@ -931,7 +931,7 @@ export default function SettingsPage() {
                   )}
                 </button>
               </div>
-              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 overflow-x-auto leading-relaxed">
+              <pre className="p-3.5 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 overflow-x-auto leading-relaxed">
                 {appsScriptSnippet}
               </pre>
             </div>
@@ -945,7 +945,7 @@ export default function SettingsPage() {
                 {audit.envChecks.map((item) => (
                   <div
                     key={item.name}
-                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50 dark:bg-[#0B0F17]/60 text-xs"
+                    className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/50 dark:bg-[var(--bg-canvas)]/60 text-xs"
                   >
                     <div className="min-w-0">
                       <div className="font-mono font-medium text-slate-900 dark:text-white">

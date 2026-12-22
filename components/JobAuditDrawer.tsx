@@ -509,10 +509,10 @@ export default function JobAuditDrawer({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 360, damping: 36 }}
-            className="w-full max-w-xl bg-white dark:bg-[#111827] border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl"
+            className="w-full max-w-xl bg-white dark:bg-[var(--bg-card)] border-l border-slate-200 dark:border-slate-800 h-full flex flex-col shadow-2xl"
           >
             {/* Compact Sticky Header */}
-            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 space-y-3 bg-white dark:bg-[#111827]">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 space-y-3 bg-white dark:bg-[var(--bg-card)]">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <h2 className="text-base font-display font-bold text-slate-900 dark:text-white leading-snug">
@@ -557,7 +557,7 @@ export default function JobAuditDrawer({
                       aria-label="Application stage"
                       value={job.status || 'NEW'}
                       onChange={(e) => onStatusChange(e.target.value)}
-                      className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                      className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-700 rounded-md px-2.5 py-1 text-xs font-medium text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
                     >
                       {STAGES.map((st) => (
                         <option key={st} value={st}>
@@ -577,7 +577,7 @@ export default function JobAuditDrawer({
                     href={applyHref}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    className="px-3.5 py-1.5 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 dark:text-[#0B0F17] dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
                     Apply <ExternalLink className="h-3.5 w-3.5" />
                   </a>
@@ -632,7 +632,7 @@ export default function JobAuditDrawer({
                       ? 'Listing summary only'
                       : 'Summary metadata';
                     return (
-                      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[#0B0F17] p-4 space-y-3">
+                      <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-[var(--bg-canvas)] p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                             {isClosedListing ? (
@@ -661,7 +661,7 @@ export default function JobAuditDrawer({
                               type="button"
                               onClick={() => handleReverifyJd(false)}
                               disabled={reverifying}
-                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] hover:border-emerald-500 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               <RefreshCw className={`h-3 w-3 ${reverifying ? 'animate-spin' : ''}`} />
                               Re-Verify JD
@@ -670,7 +670,7 @@ export default function JobAuditDrawer({
                               type="button"
                               onClick={() => setShowManualJdInput((v) => !v)}
                               disabled={reverifying}
-                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                              className="px-2 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] hover:border-emerald-500 text-slate-600 dark:text-slate-300 inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               <FileText className="h-3 w-3" />
                               Paste JD
@@ -722,13 +722,13 @@ export default function JobAuditDrawer({
                               value={manualJdText}
                               onChange={(e) => setManualJdText(e.target.value)}
                               placeholder="Paste the full job description text here (useful for LinkedIn/Naukri postings behind a login wall)..."
-                              className="w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-md p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                              className="w-full bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-700 rounded-md p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                             />
                             <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
                                 onClick={() => setShowManualJdInput(false)}
-                                className="px-2.5 py-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                                className="px-2.5 py-1 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -736,7 +736,7 @@ export default function JobAuditDrawer({
                                 type="button"
                                 onClick={() => handleReverifyJd(true)}
                                 disabled={manualJdText.trim().length < 60}
-                                className="px-3 py-1 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white cursor-pointer disabled:opacity-50"
+                                className="px-3 py-1 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] cursor-pointer disabled:opacity-50"
                               >
                                 Verify Pasted JD
                               </button>
@@ -932,7 +932,7 @@ export default function JobAuditDrawer({
                           target="_blank"
                           rel="noopener noreferrer"
                           title={person.personaHint}
-                          className="px-3 py-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] hover:border-emerald-500 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between transition-colors"
+                          className="px-3 py-2 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-canvas)] hover:border-emerald-500 text-xs font-medium text-slate-700 dark:text-slate-200 flex items-center justify-between transition-colors"
                         >
                           <span>{person.label}</span>
                           <ExternalLink className="h-3 w-3 text-slate-400" />
@@ -956,7 +956,7 @@ export default function JobAuditDrawer({
                       Source &amp; scoring details
                     </button>
                     {showBreakdown && (
-                      <div className="mt-3 p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
+                      <div className="mt-3 p-3.5 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs text-slate-600 dark:text-slate-400">
                         <div>
                           <span className="text-slate-900 dark:text-slate-200 font-medium">
                             Scoring engine:{' '}
@@ -1016,7 +1016,7 @@ export default function JobAuditDrawer({
                       ]}
                     />
                   ) : !applyKit ? (
-                    <div className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-3">
+                    <div className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 text-center space-y-3">
                       <Sparkles className="h-6 w-6 text-emerald-600 dark:text-emerald-400 mx-auto" />
                       <div className="space-y-1">
                         <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1034,7 +1034,7 @@ export default function JobAuditDrawer({
                         type="button"
                         onClick={generateApplyKit}
                         disabled={loadingKit}
-                        className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                        className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 dark:text-[#0B0F17] dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-md inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
                       >
                         <Sparkles className="h-3.5 w-3.5" /> Generate Apply Kit
                       </button>
@@ -1065,7 +1065,7 @@ export default function JobAuditDrawer({
                             <a
                               href="/api/resume/file"
                               title={`Download ${resumePdfName}`}
-                              className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-700 dark:text-slate-200 hover:border-emerald-500 inline-flex items-center gap-1.5"
+                              className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-700 dark:text-slate-200 hover:border-emerald-500 inline-flex items-center gap-1.5"
                             >
                               <Download className="h-3 w-3" /> Resume PDF
                             </a>
@@ -1075,7 +1075,7 @@ export default function JobAuditDrawer({
                             onClick={() =>
                               handleCopy(buildApplyKitMarkdown(job, applyKit), 'kit_md')
                             }
-                            className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             {copiedKey === 'kit_md' ? (
                               <>
@@ -1090,7 +1090,7 @@ export default function JobAuditDrawer({
                           <button
                             type="button"
                             onClick={handlePrintKit}
-                            className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                            className="px-2.5 py-1 text-xs font-medium rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
                           >
                             <Printer className="h-3 w-3" /> Print PDF
                           </button>
@@ -1099,13 +1099,13 @@ export default function JobAuditDrawer({
 
                       {/* Per-Field 1-Click Copy Chips for ATS Forms */}
                       {autofillProfile && (
-                        <section className="animate-pop-in rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3.5 space-y-2">
+                        <section className="animate-pop-in rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] p-3.5 space-y-2">
                           <div className="flex items-center justify-between gap-2">
                             <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                               1-Click Field Copy Chips
                             </h3>
                             {!hasResumePdf && (
-                              <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                              <span className="text-[11px] text-amber-600 dark:text-amber-400">
                                 Upload PDF in Profile → Autofill for 1-click download
                               </span>
                             )}
@@ -1119,7 +1119,7 @@ export default function JobAuditDrawer({
                                   type="button"
                                   onClick={() => handleCopy(f.value, `chip_${f.key}`)}
                                   title={`Copy ${f.label}: ${f.value}`}
-                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:border-emerald-500 text-[11px] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
+                                  className="px-2 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] hover:border-emerald-500 text-[11px] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition-colors cursor-pointer"
                                 >
                                   {copiedKey === `chip_${f.key}` ? (
                                     <Check className="h-3 w-3 text-emerald-500 shrink-0" />
@@ -1137,7 +1137,7 @@ export default function JobAuditDrawer({
                         <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                           Tailored Resume Summary
                         </h3>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
+                        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-lg p-3.5">
                           {applyKit.tailored_summary}
                         </p>
                       </section>
@@ -1150,7 +1150,7 @@ export default function JobAuditDrawer({
                           {applyKit.tailored_bullets.map((b, i) => (
                             <div
                               key={i}
-                              className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-1"
+                              className="p-3.5 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 space-y-1"
                             >
                               <p className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed">
                                 {b.bullet}
@@ -1200,7 +1200,7 @@ export default function JobAuditDrawer({
                             {copiedKey === 'cover' ? 'Copied' : 'Copy'}
                           </button>
                         </div>
-                        <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+                        <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
                           <div className="font-medium text-slate-900 dark:text-white">
                             {applyKit.cover_note_subject}
                           </div>
@@ -1219,7 +1219,7 @@ export default function JobAuditDrawer({
                             {applyKit.screening_questions.map((q, i) => (
                               <div
                                 key={i}
-                                className="p-3.5 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-1"
+                                className="p-3.5 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 space-y-1"
                               >
                                 <div className="text-xs font-medium text-slate-900 dark:text-white">
                                   Q{i + 1}. {q.question}
@@ -1277,7 +1277,7 @@ export default function JobAuditDrawer({
                       rows={4}
                       value={dmDraft}
                       onChange={(e) => setDmDraft(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
                     />
                   </section>
 
@@ -1306,11 +1306,11 @@ export default function JobAuditDrawer({
                       rows={6}
                       value={emailDraft}
                       onChange={(e) => setEmailDraft(e.target.value)}
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-lg p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500"
                     />
                   </section>
 
-                  <section className="p-4 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 space-y-3">
+                  <section className="p-4 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 space-y-3">
                     {(() => {
                       const cadence = computeJobFreshnessAndCadence({
                         date: job.date,
@@ -1349,7 +1349,7 @@ export default function JobAuditDrawer({
                                 type="date"
                                 value={appliedDateDraft}
                                 onChange={(e) => setAppliedDateDraft(e.target.value)}
-                                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
+                                className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
                               />
                               <button
                                 type="button"
@@ -1359,7 +1359,7 @@ export default function JobAuditDrawer({
                                   saveOutreach(false, new Date(`${isoDate}T12:00:00.000Z`).toISOString());
                                 }}
                                 disabled={savingOutreach}
-                                className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
+                                className="px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-200 hover:border-emerald-500 cursor-pointer"
                               >
                                 Set Today
                               </button>
@@ -1383,7 +1383,7 @@ export default function JobAuditDrawer({
                             <button
                               type="button"
                               onClick={() => handleCopy(nudgeText, 'followup')}
-                              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+                              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
                             >
                               {copiedKey === 'followup' ? (
                                 <>
@@ -1399,7 +1399,7 @@ export default function JobAuditDrawer({
                               type="button"
                               onClick={() => saveOutreach(true)}
                               disabled={savingOutreach || (job.followUpCount || 0) >= 2}
-                              className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                             >
                               <Send className="h-3 w-3" />{' '}
                               {(job.followUpCount || 0) >= 2 ? 'Max 2 Bumps Reached' : 'Mark Follow-Up Sent'}

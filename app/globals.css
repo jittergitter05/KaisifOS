@@ -2,14 +2,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 :root {
   color-scheme: light;
-  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
@@ -21,9 +21,13 @@
   --border-default: #E2E8F0;
   --text-primary: #0F172A;
   --text-secondary: #334155;
-  --text-muted: #64748B;
+  --text-muted: #475569;
+  /* Accent tokens (WCAG AA/AAA verified) */
+  --accent-fill: #047857;
+  --accent-fill-hover: #065F46;
+  --accent-ink: #FFFFFF;
   /* Motion tokens */
-  --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 160ms;
   --dur-med: 240ms;
@@ -41,6 +45,9 @@
   --text-primary: #F8FAFC;
   --text-secondary: #CBD5E1;
   --text-muted: #94A3B8;
+  --accent-fill: #10B981;
+  --accent-fill-hover: #34D399;
+  --accent-ink: #0B0F17;
 }
 
 body {
@@ -54,6 +61,17 @@ body {
 
 .font-display {
   font-family: var(--font-display);
+  letter-spacing: -0.025em;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--accent-fill) 24%, transparent);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-fill);
+  outline-offset: 2px;
 }
 
 .tabular-nums {
@@ -99,8 +117,8 @@ dialog {
   opacity: 0;
   transform: translateY(10px) scale(0.965);
   transition:
-    opacity var(--dur-med) var(--ease-spring),
-    transform var(--dur-med) var(--ease-spring),
+    opacity var(--dur-med) var(--ease-out-expo),
+    transform var(--dur-med) var(--ease-out-expo),
     display var(--dur-med) allow-discrete,
     overlay var(--dur-med) allow-discrete;
 }
@@ -214,11 +232,11 @@ dialog[open]::backdrop {
 }
 
 .animate-alert-in {
-  animation: ksf-alert-in var(--dur-med) var(--ease-spring) both;
+  animation: ksf-alert-in var(--dur-med) var(--ease-out-expo) both;
 }
 
 .animate-toast-in {
-  animation: ksf-toast-in var(--dur-med) var(--ease-spring) both;
+  animation: ksf-toast-in var(--dur-med) var(--ease-out-expo) both;
 }
 
 .animate-toast-out {
@@ -233,7 +251,7 @@ dialog[open]::backdrop {
 }
 
 .animate-drawer-in {
-  animation: ksf-drawer-in var(--dur-slow) var(--ease-spring) both;
+  animation: ksf-drawer-in var(--dur-slow) var(--ease-out-expo) both;
 }
 
 .animate-backdrop-in {
@@ -241,7 +259,7 @@ dialog[open]::backdrop {
 }
 
 .animate-pop-in {
-  animation: ksf-pop-in var(--dur-fast) var(--ease-spring) both;
+  animation: ksf-pop-in var(--dur-fast) var(--ease-out-expo) both;
 }
 
 /* Respect OS reduced-motion preferences */

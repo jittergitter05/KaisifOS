@@ -1,10 +1,8 @@
 import type { Metadata } from 'next';
-import '@fontsource/plus-jakarta-sans/400.css';
-import '@fontsource/plus-jakarta-sans/600.css';
-import '@fontsource/plus-jakarta-sans/700.css';
 import '@fontsource/public-sans/400.css';
 import '@fontsource/public-sans/500.css';
 import '@fontsource/public-sans/600.css';
+import '@fontsource/public-sans/700.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/600.css';
@@ -51,7 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body
-        className="bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] font-sans antialiased min-h-screen flex flex-col selection:bg-emerald-500/25 selection:text-emerald-950 dark:selection:text-emerald-200"
+        className="bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans antialiased min-h-screen flex flex-col"
         suppressHydrationWarning
       >
         {children}

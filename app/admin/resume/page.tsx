@@ -566,7 +566,7 @@ export default function ResumeStudioPage() {
           <button
             type="button"
             onClick={() => setShowUploader((v) => !v)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] transition-colors cursor-pointer"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>{showUploader ? 'Hide Uploader' : 'Analyze Resume'}</span>
@@ -578,7 +578,7 @@ export default function ResumeStudioPage() {
                 type="button"
                 onClick={handleReauditActive}
                 disabled={reauditing}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${reauditing ? 'animate-spin' : ''}`} />
                 <span>Re-Audit vs Jobs</span>
@@ -633,7 +633,7 @@ export default function ResumeStudioPage() {
 
       {/* Upload / Analyze Panel */}
       {showUploader && (
-        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
               <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -688,7 +688,7 @@ export default function ResumeStudioPage() {
                   value={labelInput}
                   onChange={(e) => setLabelInput(e.target.value)}
                   placeholder="e.g. APM Master v2, Growth Tailored, SDE Draft"
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -702,7 +702,7 @@ export default function ResumeStudioPage() {
                     type="file"
                     accept=".pdf,.txt,application/pdf,text/plain"
                     onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 file:mr-3 file:rounded file:border-0 file:bg-emerald-600 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-emerald-700 cursor-pointer"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300 file:mr-3 file:rounded file:border-0 file:bg-emerald-700 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-white hover:file:bg-emerald-800 dark:file:bg-emerald-500 dark:file:text-[#0B0F17] dark:hover:file:bg-emerald-400 cursor-pointer"
                   />
                 </div>
               )}
@@ -717,7 +717,7 @@ export default function ResumeStudioPage() {
                     value={driveUrl}
                     onChange={(e) => setDriveUrl(e.target.value)}
                     placeholder="https://drive.google.com/file/d/.../view"
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] px-3 py-2 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               )}
@@ -733,7 +733,7 @@ export default function ResumeStudioPage() {
                   value={pastedText}
                   onChange={(e) => setPastedText(e.target.value)}
                   placeholder="Paste your complete resume including Experience, Projects, Skills, and Education..."
-                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] p-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 font-mono"
+                  className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] p-3 text-xs text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 font-mono"
                 />
               </div>
             )}
@@ -745,7 +745,7 @@ export default function ResumeStudioPage() {
               <button
                 type="submit"
                 disabled={analyzing}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 <span>Run Deep Resume Audit</span>
@@ -775,7 +775,7 @@ export default function ResumeStudioPage() {
                   key={ver.id}
                   className={`flex items-center gap-3 rounded-lg border px-3 py-2 shrink-0 transition-colors ${
                     selected
-                      ? 'border-emerald-600/70 bg-white dark:bg-[#111827] shadow-xs'
+                      ? 'border-emerald-600/70 bg-white dark:bg-[var(--bg-card)] shadow-xs'
                       : 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-[#0E1420] hover:bg-white dark:hover:bg-[#111827]'
                   }`}
                 >
@@ -796,7 +796,7 @@ export default function ResumeStudioPage() {
                         {ver.overallScore}/100
                       </span>
                     </div>
-                    <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {ver.audit?.bestFitRoles?.[0]?.role || 'General Profile'} ·{' '}
                       {formatShortDate(ver.updatedAt)}
                     </div>
@@ -808,14 +808,14 @@ export default function ResumeStudioPage() {
                         type="button"
                         disabled={deletingId === ver.id}
                         onClick={() => handleDeleteVersion(ver.id)}
-                        className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                        className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                       >
                         {deletingId === ver.id ? '...' : 'Confirm'}
                       </button>
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteId(null)}
-                        className="text-[10px] text-slate-400 hover:text-slate-600 cursor-pointer ml-1"
+                        className="text-[11px] text-slate-400 hover:text-slate-600 cursor-pointer ml-1"
                       >
                         Cancel
                       </button>
@@ -839,7 +839,7 @@ export default function ResumeStudioPage() {
 
       {/* Initial Loading State */}
       {loadingInitial && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-10 text-center space-y-2">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-10 text-center space-y-2">
           <Loader2 className="h-5 w-5 animate-spin text-emerald-600 dark:text-emerald-400 mx-auto" />
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Loading saved resume versions and tracked company benchmarks...
@@ -849,7 +849,7 @@ export default function ResumeStudioPage() {
 
       {/* Empty State when no resume saved yet */}
       {!loadingInitial && !activeResume && (
-        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#111827] p-10 text-center space-y-2">
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] p-10 text-center space-y-2">
           <FileCheck2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400 mx-auto" />
           <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
             Upload your first resume above to unlock the full audit
@@ -900,7 +900,7 @@ export default function ResumeStudioPage() {
             <div className="space-y-5">
               {/* 4 KPI Summary Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Overall Readiness
                   </div>
@@ -917,7 +917,7 @@ export default function ResumeStudioPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     ATS Clarity Score
                   </div>
@@ -934,7 +934,7 @@ export default function ResumeStudioPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Quantified Proof
                   </div>
@@ -950,7 +950,7 @@ export default function ResumeStudioPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4">
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     Market Skill Coverage
                   </div>
@@ -968,7 +968,7 @@ export default function ResumeStudioPage() {
               </div>
 
               {/* 6-Second Recruiter Verdict + Accuracy Basis */}
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-2.5">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-xs font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                     6-Second Hiring Manager Verdict
@@ -987,7 +987,7 @@ export default function ResumeStudioPage() {
 
               {/* Strengths vs Weaknesses (Evidence-Anchored) */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1018,7 +1018,7 @@ export default function ResumeStudioPage() {
                   )}
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <AlertTriangle className="h-4 w-4 text-rose-600 dark:text-rose-400" />
                     <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1040,7 +1040,7 @@ export default function ResumeStudioPage() {
                             </span>
                             {item.severity && (
                               <span
-                                className={`text-[10px] font-mono uppercase shrink-0 ${
+                                className={`text-[11px] font-mono uppercase shrink-0 ${
                                   item.severity === 'high'
                                     ? 'text-rose-600 dark:text-rose-400'
                                     : 'text-amber-600 dark:text-amber-400'
@@ -1064,7 +1064,7 @@ export default function ResumeStudioPage() {
               </div>
 
               {/* Company-by-Company Readiness Matrix */}
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Building2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -1135,7 +1135,7 @@ export default function ResumeStudioPage() {
 
               {/* Bullet-by-Bullet Forensic Upgrades + Interview Red Flags */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-3">
                   <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
                     Bullet-by-Bullet Forensic Upgrades
                   </h3>
@@ -1150,7 +1150,7 @@ export default function ResumeStudioPage() {
                         return (
                           <div
                             key={key}
-                            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3 space-y-2"
+                            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] p-3 space-y-2"
                           >
                             <div className="text-[11px] text-rose-600 dark:text-rose-400 font-medium">
                               Issue: {b.issue}
@@ -1187,7 +1187,7 @@ export default function ResumeStudioPage() {
                   )}
                 </section>
 
-                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+                <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-3">
                   <div className="flex items-center gap-2">
                     <MessageSquareWarning className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                     <h3 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1199,7 +1199,7 @@ export default function ResumeStudioPage() {
                     {audit.interviewRedFlags.map((flag, idx) => (
                       <div
                         key={idx}
-                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0B0F17] p-3 space-y-1.5"
+                        className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[var(--bg-canvas)] p-3 space-y-1.5"
                       >
                         <div className="text-xs font-semibold text-slate-900 dark:text-white">
                           “{flag.question}”
@@ -1238,7 +1238,7 @@ export default function ResumeStudioPage() {
                   {audit.bestFitRoles.map((role) => (
                     <div
                       key={role.role}
-                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5"
+                      className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-2.5"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div>
@@ -1290,7 +1290,7 @@ export default function ResumeStudioPage() {
               </section>
 
               {/* High-Impact Missing Keywords */}
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1324,7 +1324,7 @@ export default function ResumeStudioPage() {
                               <div className="font-semibold text-slate-900 dark:text-white">
                                 {kw.keyword}
                               </div>
-                              <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                                 {kw.category}
                               </div>
                             </td>
@@ -1373,7 +1373,7 @@ export default function ResumeStudioPage() {
           {/* ========================================================== */}
           {activeTab === 'compare' && (
             <div className="space-y-5">
-              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+              <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
                     <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -1404,7 +1404,7 @@ export default function ResumeStudioPage() {
                     <select
                       value={compareIdA}
                       onChange={(e) => setCompareIdA(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] px-3 py-2 text-xs text-slate-900 dark:text-white"
                     >
                       {resumes.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -1421,7 +1421,7 @@ export default function ResumeStudioPage() {
                     <select
                       value={compareIdB}
                       onChange={(e) => setCompareIdB(e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs text-slate-900 dark:text-white"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[var(--bg-canvas)] px-3 py-2 text-xs text-slate-900 dark:text-white"
                     >
                       {resumes.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -1435,7 +1435,7 @@ export default function ResumeStudioPage() {
                     type="button"
                     onClick={handleRunSavedComparison}
                     disabled={comparing || resumes.length < 2}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] transition-colors cursor-pointer disabled:opacity-50"
                   >
                     {comparing ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1450,7 +1450,7 @@ export default function ResumeStudioPage() {
                 {(showInlineCompareUpload || resumes.length < 2) && (
                   <form
                     onSubmit={handleUploadAndCompareB}
-                    className="mt-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] p-4 space-y-3"
+                    className="mt-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-canvas)] p-4 space-y-3"
                   >
                     <div className="text-xs font-semibold text-slate-900 dark:text-white">
                       Upload or Paste a Second Resume (Resume B) to Compare Immediately
@@ -1485,7 +1485,7 @@ export default function ResumeStudioPage() {
                         value={compareBLabel}
                         onChange={(e) => setCompareBLabel(e.target.value)}
                         placeholder="Label for Resume B (e.g. Tailored PMM v2)"
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-2 text-xs text-slate-900 dark:text-white"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] px-3 py-2 text-xs text-slate-900 dark:text-white"
                       />
 
                       {compareBChannel === 'pdf' && (
@@ -1493,7 +1493,7 @@ export default function ResumeStudioPage() {
                           type="file"
                           accept=".pdf,.txt,application/pdf,text/plain"
                           onChange={(e) => setCompareBFile(e.target.files?.[0] || null)}
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300"
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] px-3 py-1.5 text-xs text-slate-700 dark:text-slate-300"
                         />
                       )}
 
@@ -1503,7 +1503,7 @@ export default function ResumeStudioPage() {
                           value={compareBDriveUrl}
                           onChange={(e) => setCompareBDriveUrl(e.target.value)}
                           placeholder="https://drive.google.com/file/d/.../view"
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] px-3 py-2 text-xs text-slate-900 dark:text-white"
+                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] px-3 py-2 text-xs text-slate-900 dark:text-white"
                         />
                       )}
                     </div>
@@ -1514,7 +1514,7 @@ export default function ResumeStudioPage() {
                         value={compareBText}
                         onChange={(e) => setCompareBText(e.target.value)}
                         placeholder="Paste Resume B full text..."
-                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] p-3 text-xs text-slate-900 dark:text-white font-mono"
+                        className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] p-3 text-xs text-slate-900 dark:text-white font-mono"
                       />
                     )}
 
@@ -1522,7 +1522,7 @@ export default function ResumeStudioPage() {
                       <button
                         type="submit"
                         disabled={analyzing}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] cursor-pointer disabled:opacity-50"
                       >
                         <Scale className="h-3.5 w-3.5" />
                         <span>Analyze Resume B & Compare</span>
@@ -1551,7 +1551,7 @@ export default function ResumeStudioPage() {
                   </div>
 
                   {/* Metric Delta Table */}
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 overflow-x-auto">
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 overflow-x-auto">
                     <h3 className="text-xs font-semibold text-slate-900 dark:text-white mb-3">
                       Metric Delta (B minus A)
                     </h3>
@@ -1590,7 +1590,7 @@ export default function ResumeStudioPage() {
 
                   {/* Keyword Diff */}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-1.5">
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
                         Only in {comparison.labelA} ({comparison.onlyInA.length})
                       </div>
@@ -1598,7 +1598,7 @@ export default function ResumeStudioPage() {
                         {comparison.onlyInA.length > 0 ? comparison.onlyInA.join(' · ') : 'None'}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-1.5">
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
                         Shared Skills ({comparison.sharedKeywords.length})
                       </div>
@@ -1608,7 +1608,7 @@ export default function ResumeStudioPage() {
                           : 'None'}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-1.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-1.5">
                       <div className="text-xs font-semibold text-slate-900 dark:text-white">
                         Only in {comparison.labelB} ({comparison.onlyInB.length})
                       </div>
@@ -1620,7 +1620,7 @@ export default function ResumeStudioPage() {
 
                   {/* Role & Company Winners */}
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-2.5">
                       <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                         Role-by-Role Winner
                       </h3>
@@ -1641,7 +1641,7 @@ export default function ResumeStudioPage() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2.5">
+                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-4 space-y-2.5">
                       <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
                         Merge Recommendations (Build Your Ultimate Version)
                       </h3>
@@ -1680,7 +1680,7 @@ export default function ResumeStudioPage() {
               </div>
 
               {audit.freeUpskillPlan.length === 0 ? (
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 text-xs text-emerald-700 dark:text-emerald-400">
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-6 text-xs text-emerald-700 dark:text-emerald-400">
                   No major missing skill gaps detected for your top target tracks. Focus on bullet quantification and company-specific tailoring!
                 </div>
               ) : (
@@ -1690,7 +1690,7 @@ export default function ResumeStudioPage() {
                     return (
                       <article
                         key={item.skill}
-                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 flex flex-col justify-between gap-3"
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] p-5 flex flex-col justify-between gap-3"
                       >
                         <div className="space-y-2">
                           <div className="flex items-start justify-between gap-2">
@@ -1707,7 +1707,7 @@ export default function ResumeStudioPage() {
                             </span>
                           </div>
 
-                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] p-3 space-y-1">
+                          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-canvas)] p-3 space-y-1">
                             <div className="text-xs font-medium text-slate-900 dark:text-white">
                               {item.resourceTitle}
                             </div>

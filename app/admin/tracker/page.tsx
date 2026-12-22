@@ -620,7 +620,7 @@ export default function JobsWorkspacePage() {
             className={`px-3 py-2 text-xs font-medium rounded-md border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
               showInsights
                 ? 'bg-slate-200 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white'
-                : 'bg-white dark:bg-[#111827] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                : 'bg-white dark:bg-[var(--bg-card)] border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" />
@@ -631,7 +631,7 @@ export default function JobsWorkspacePage() {
             type="button"
             variant="outline"
             onClick={openAddDialog}
-            className="bg-white dark:bg-[#111827] border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-medium h-8 px-3"
+            className="bg-white dark:bg-[var(--bg-card)] border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 text-xs font-medium h-8 px-3"
           >
             <Plus className="h-3.5 w-3.5 mr-1.5" /> Add Job
           </Button>
@@ -640,7 +640,7 @@ export default function JobsWorkspacePage() {
             type="button"
             onClick={runCareerScan}
             disabled={scanning}
-            className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium h-8 px-3.5"
+            className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium h-8 px-3.5"
           >
             <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${scanning ? 'animate-spin' : ''}`} />
             {scanning ? 'Scanning...' : 'Scan Career Pages'}
@@ -669,7 +669,7 @@ export default function JobsWorkspacePage() {
           <button
             type="button"
             onClick={() => setScanBanner(null)}
-            className="text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            className="text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -712,7 +712,7 @@ export default function JobsWorkspacePage() {
             variant="outline"
             onClick={runRetryPending}
             disabled={retryingPending || scanning}
-            className="text-xs h-7 px-2.5 border-sky-300 dark:border-sky-700 bg-white dark:bg-[#111827]"
+            className="text-xs h-7 px-2.5 border-sky-300 dark:border-sky-700 bg-white dark:bg-[var(--bg-card)]"
           >
             <RefreshCw className={`h-3 w-3 mr-1.5 ${retryingPending ? 'animate-spin' : ''}`} />
             {retryingPending ? 'Re-scoring...' : 'Retry AI Scoring Now'}
@@ -723,25 +723,25 @@ export default function JobsWorkspacePage() {
       {/* Optional Collapsed Insights Strip */}
       {showInsights && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
             <div className="text-xs text-slate-500 dark:text-slate-400">Active Tracked Jobs</div>
             <div className="text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-1">
               {insightStats.total}
             </div>
           </div>
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
             <div className="text-xs text-slate-500 dark:text-slate-400">Strong Fits (85+)</div>
             <div className="text-2xl font-mono font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
               {insightStats.strong}
             </div>
           </div>
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
             <div className="text-xs text-slate-500 dark:text-slate-400">Applied</div>
             <div className="text-2xl font-mono font-bold tabular-nums text-blue-600 dark:text-blue-400 mt-1">
               {insightStats.applied}
             </div>
           </div>
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg p-4">
             <div className="text-xs text-slate-500 dark:text-slate-400">Interviews &amp; Replies</div>
             <div className="text-2xl font-mono font-bold tabular-nums text-slate-900 dark:text-white mt-1">
               {insightStats.replied}
@@ -781,7 +781,7 @@ export default function JobsWorkspacePage() {
 
         {activeTab === 'pipeline' && (
           <div className="flex items-center gap-2 pb-2">
-            <div className="flex items-center gap-1 p-0.5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-md">
+            <div className="flex items-center gap-1 p-0.5 bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-md">
               <button
                 type="button"
                 onClick={() => setViewMode('table')}
@@ -789,7 +789,7 @@ export default function JobsWorkspacePage() {
                 className={`p-1.5 rounded cursor-pointer ${
                   viewMode === 'table'
                     ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white'
-                    : 'text-slate-500'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <List className="h-3.5 w-3.5" />
@@ -801,7 +801,7 @@ export default function JobsWorkspacePage() {
                 className={`p-1.5 rounded cursor-pointer ${
                   viewMode === 'board'
                     ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white'
-                    : 'text-slate-500'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -809,7 +809,7 @@ export default function JobsWorkspacePage() {
             </div>
             <a
               href="/api/export/csv"
-              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+              className="px-2.5 py-1.5 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
             >
               <Download className="h-3.5 w-3.5" /> CSV
             </a>
@@ -866,7 +866,7 @@ export default function JobsWorkspacePage() {
                           setSweepingLinks(false);
                         }
                       }}
-                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#111827] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[var(--bg-card)] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                     >
                       {sweepingLinks ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
                       Sweep dead links
@@ -874,7 +874,7 @@ export default function JobsWorkspacePage() {
                     <button
                       type="button"
                       onClick={() => setHideStale((v) => !v)}
-                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[#111827] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 cursor-pointer"
+                      className="px-2.5 py-1 text-xs font-medium rounded border border-amber-300 dark:border-amber-700 bg-white dark:bg-[var(--bg-card)] text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-amber-950/50 cursor-pointer"
                     >
                       {hideStale ? `Show stale (${staleReviewJobs.length})` : 'Hide stale'}
                     </button>
@@ -895,7 +895,7 @@ export default function JobsWorkspacePage() {
                 </div>
               )}
 
-              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 {toReviewJobs.length === 0 ? (
                   <div className="p-12 text-center space-y-3">
                     <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -999,7 +999,7 @@ export default function JobsWorkspacePage() {
                               href={href}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="p-2 rounded-md border border-slate-200 dark:border-slate-800 text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400"
+                              className="p-2 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400"
                               aria-label="Open job posting"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -1008,7 +1008,7 @@ export default function JobsWorkspacePage() {
                           <button
                             type="button"
                             onClick={() => updateJobStage(job, 'SHORTLISTED')}
-                            className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white inline-flex items-center gap-1 cursor-pointer"
+                            className="px-3 py-1.5 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Check className="h-3.5 w-3.5" /> Shortlist
                           </button>
@@ -1040,7 +1040,7 @@ export default function JobsWorkspacePage() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search role, company, city, salary, or skill..."
-                    className="w-full bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                    className="w-full bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                   />
                 </search>
 
@@ -1049,7 +1049,7 @@ export default function JobsWorkspacePage() {
                     aria-label="Filter by stage"
                     value={stageFilter}
                     onChange={(e) => setStageFilter(e.target.value)}
-                    className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
                   >
                     <option value="PIPELINE">Active pipeline ({insightStats.activePipeline})</option>
                     <option value="ALL">All active ({insightStats.total})</option>
@@ -1064,7 +1064,7 @@ export default function JobsWorkspacePage() {
                     aria-label="Filter by fit score"
                     value={scoreFilter}
                     onChange={(e) => setScoreFilter(e.target.value as 'ALL' | '85+' | '70+')}
-                    className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
+                    className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500 cursor-pointer"
                   >
                     <option value="ALL">All scores</option>
                     <option value="85+">85+ Strong fit</option>
@@ -1077,7 +1077,7 @@ export default function JobsWorkspacePage() {
                     className={`px-3 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                       hideStale
                         ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300'
+                        : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-300'
                     }`}
                   >
                     {hideStale ? 'Fresh only' : 'Hide stale'}
@@ -1087,7 +1087,7 @@ export default function JobsWorkspacePage() {
                     <button
                       type="button"
                       onClick={() => handleBulkStage('REJECTED')}
-                      className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-200 hover:text-rose-600 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-card)] text-slate-700 dark:text-slate-200 hover:text-rose-600 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Archive className="h-3.5 w-3.5" />
                       Archive ({selectedIds.size})
@@ -1097,10 +1097,10 @@ export default function JobsWorkspacePage() {
               </div>
 
               {viewMode === 'table' ? (
-                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
+                <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl responsive-table-wrap overflow-x-auto">
                   <table className="w-full text-left border-collapse responsive-table">
                     <thead>
-                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-subtle)] text-[11px] font-medium text-slate-500 dark:text-slate-400">
                         <th scope="col" className="py-2.5 pl-4 pr-2 w-8"></th>
                         <th
                           scope="col"
@@ -1251,7 +1251,7 @@ export default function JobsWorkspacePage() {
                                   )}`}
                                 >
                                   {['NEW', ...PIPELINE_STAGES].map((st) => (
-                                    <option key={st} value={st} className="bg-white dark:bg-[#111827] text-slate-900 dark:text-slate-100">
+                                    <option key={st} value={st} className="bg-white dark:bg-[var(--bg-card)] text-slate-900 dark:text-slate-100">
                                       {st}
                                     </option>
                                   ))}
@@ -1278,11 +1278,11 @@ export default function JobsWorkspacePage() {
                     return (
                       <div
                         key={col}
-                        className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3"
+                        className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 space-y-3"
                       >
                         <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
                           <span className={`text-xs ${stageTone(col)}`}>{col}</span>
-                          <span className="text-xs font-mono tabular-nums text-slate-500">
+                          <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-400">
                             {colJobs.length}
                           </span>
                         </div>
@@ -1295,7 +1295,7 @@ export default function JobsWorkspacePage() {
                                 key={job.id || job.canonicalKey || String(job.rowId)}
                                 type="button"
                                 onClick={() => setActiveJob(job)}
-                                className="w-full text-left p-3 rounded-lg bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 hover:border-emerald-500 transition-colors cursor-pointer space-y-1"
+                                className="w-full text-left p-3 rounded-lg bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 hover:border-emerald-500 transition-colors cursor-pointer space-y-1"
                               >
                                 <div className="flex items-baseline justify-between gap-2">
                                   <span className="text-xs font-medium text-slate-900 dark:text-white truncate">
@@ -1322,7 +1322,7 @@ export default function JobsWorkspacePage() {
 
           {/* TAB 3: FOLLOW-UPS */}
           {activeTab === 'followups' && (
-            <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
               {followUpRows.length === 0 ? (
                 <div className="p-12 text-center space-y-2">
                   <p className="text-sm font-medium text-slate-900 dark:text-white">
@@ -1380,13 +1380,13 @@ export default function JobsWorkspacePage() {
                                 onChange={(e) =>
                                   setDateDrafts((prev) => ({ ...prev, [key]: e.target.value }))
                                 }
-                                className="bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
+                                className="bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-[11px] font-mono text-slate-800 dark:text-slate-200"
                               />
                               <button
                                 type="button"
                                 onClick={() => saveManualAppliedDate(job, draftDate)}
                                 disabled={!draftDate || savingDateKey === key}
-                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F17] hover:border-emerald-500 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
+                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-canvas)] hover:border-emerald-500 text-slate-700 dark:text-slate-200 cursor-pointer disabled:opacity-50"
                               >
                                 {savingDateKey === key ? 'Saving...' : 'Save Date'}
                               </button>
@@ -1396,7 +1396,7 @@ export default function JobsWorkspacePage() {
                                   saveManualAppliedDate(job, new Date().toISOString().slice(0, 10))
                                 }
                                 disabled={savingDateKey === key}
-                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0B0F17] hover:border-emerald-500 text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
+                                className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-[var(--bg-canvas)] hover:border-emerald-500 text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
                               >
                                 Set Today
                               </button>
@@ -1407,7 +1407,7 @@ export default function JobsWorkspacePage() {
                         <button
                           type="button"
                           onClick={() => setActiveJob(job)}
-                          className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap shrink-0 cursor-pointer"
+                          className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Open Follow-Up Draft
                         </button>
@@ -1426,7 +1426,7 @@ export default function JobsWorkspacePage() {
         ref={addDialogRef}
         aria-labelledby="add-job-dialog-title"
         onClose={() => setAddModalOpen(false)}
-        className="w-full max-w-lg m-auto p-0 rounded-xl bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-left"
+        className="w-full max-w-lg m-auto p-0 rounded-xl bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden text-left"
       >
         {addModalOpen && (
           <div>
@@ -1451,7 +1451,7 @@ export default function JobsWorkspacePage() {
                 className={`px-3 py-1.5 text-xs font-medium rounded-md inline-flex items-center gap-1.5 cursor-pointer ${
                   addMode === 'url'
                     ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <BookmarkPlus className="h-3.5 w-3.5" /> Paste URL or JD
@@ -1462,7 +1462,7 @@ export default function JobsWorkspacePage() {
                 className={`px-3 py-1.5 text-xs font-medium rounded-md inline-flex items-center gap-1.5 cursor-pointer ${
                   addMode === 'email'
                     ? 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-white'
-                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 <Mail className="h-3.5 w-3.5" /> Paste Job Alert Email
@@ -1483,7 +1483,7 @@ export default function JobsWorkspacePage() {
                         value={addTitle}
                         onChange={(e) => setAddTitle(e.target.value)}
                         placeholder="Associate Product Manager"
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -1496,7 +1496,7 @@ export default function JobsWorkspacePage() {
                         value={addCompany}
                         onChange={(e) => setAddCompany(e.target.value)}
                         placeholder="Darwinbox"
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
@@ -1510,7 +1510,7 @@ export default function JobsWorkspacePage() {
                         value={addUrl}
                         onChange={(e) => setAddUrl(e.target.value)}
                         placeholder="https://company.com/careers/..."
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -1521,7 +1521,7 @@ export default function JobsWorkspacePage() {
                         type="text"
                         value={addLocation}
                         onChange={(e) => setAddLocation(e.target.value)}
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
@@ -1534,7 +1534,7 @@ export default function JobsWorkspacePage() {
                       value={addDesc}
                       onChange={(e) => setAddDesc(e.target.value)}
                       placeholder="Paste key requirements or leave blank to auto-read from the URL..."
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </>
@@ -1549,7 +1549,7 @@ export default function JobsWorkspacePage() {
                         type="text"
                         value={addEmailFrom}
                         onChange={(e) => setAddEmailFrom(e.target.value)}
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                     <div>
@@ -1561,7 +1561,7 @@ export default function JobsWorkspacePage() {
                         value={addEmailSubject}
                         onChange={(e) => setAddEmailSubject(e.target.value)}
                         placeholder="New APM jobs in Hyderabad"
-                        className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   </div>
@@ -1575,7 +1575,7 @@ export default function JobsWorkspacePage() {
                       value={addEmailBody}
                       onChange={(e) => setAddEmailBody(e.target.value)}
                       placeholder="Paste Naukri, LinkedIn, or Wellfound alert email content..."
-                      className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </>
@@ -1622,7 +1622,7 @@ export default function JobsWorkspacePage() {
                 <Button
                   type="submit"
                   disabled={addingJob}
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium"
                 >
                   {addingJob ? (
                     <>

@@ -47,8 +47,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <ToastProvider>
-    <div className="flex min-h-screen w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] font-sans">
-      <aside className="fixed inset-y-0 left-0 z-20 hidden w-56 flex-col border-r border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0B0F17] sm:flex">
+    <a
+      href="#main-content"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2.5 focus:rounded-md focus:bg-[var(--text-primary)] focus:text-[var(--bg-canvas)] focus:text-xs focus:font-semibold"
+    >
+      Skip to main content
+    </a>
+    <div className="flex min-h-screen w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans">
+      <aside className="fixed inset-y-0 left-0 z-20 hidden w-56 flex-col border-r border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[var(--bg-canvas)] sm:flex">
         <div className="flex h-14 shrink-0 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800/90">
           <Link
             href="/"
@@ -113,7 +119,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       <div className="flex flex-1 flex-col sm:pl-56 min-w-0">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[#0B0F17]/95 px-4 sm:px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800/90 bg-white/95 dark:bg-[var(--bg-canvas)]/95 px-4 sm:px-6 backdrop-blur-md">
           <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0 truncate">
             <Link
               href="/"
@@ -132,7 +138,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open quick search"
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#111827] hover:border-slate-300 dark:hover:border-slate-700 text-xs font-mono text-slate-600 dark:text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[var(--bg-card)] hover:border-slate-300 dark:hover:border-slate-700 text-xs font-mono text-slate-600 dark:text-slate-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Command className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
               <span>K</span>
@@ -142,7 +148,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </header>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
 
-        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[#0B0F17]/95 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around py-1.5 backdrop-blur-md">
+        <nav className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 dark:bg-[var(--bg-canvas)]/95 border-t border-slate-200 dark:border-slate-800 flex items-center justify-around py-1 pb-[calc(0.25rem+env(safe-area-inset-bottom))] backdrop-blur-md">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -153,28 +159,28 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.href}
                 href={item.href}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                className={`flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 min-h-[44px] min-w-[44px] rounded-lg transition-colors whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'text-emerald-600 dark:text-emerald-400 font-medium'
-                    : 'text-slate-500 dark:text-slate-400'
+                    ? 'text-emerald-700 dark:text-emerald-400 font-medium'
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 <Icon className="h-4 w-4" />
-                <span className="text-[10px]">{item.label}</span>
+                <span className="text-[11px] leading-tight">{item.label}</span>
               </Link>
             );
           })}
           <button
             type="button"
             onClick={handleLogout}
-            className="flex flex-col items-center gap-0.5 px-3 py-1 text-slate-500 dark:text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex flex-col items-center justify-center gap-0.5 px-3 py-1.5 min-h-[44px] min-w-[44px] text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogOut className="h-4 w-4" />
-            <span className="text-[10px]">Sign Out</span>
+            <span className="text-[11px] leading-tight">Sign Out</span>
           </button>
         </nav>
 
-        <main className="flex-1 overflow-x-hidden bg-slate-50 dark:bg-[#0B0F17]">{children}</main>
+        <main id="main-content" className="flex-1 overflow-x-clip bg-[var(--bg-canvas)] pb-20 sm:pb-0">{children}</main>
       </div>
     </div>
     </ToastProvider>

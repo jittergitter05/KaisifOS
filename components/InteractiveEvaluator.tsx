@@ -354,13 +354,13 @@ export default function InteractiveEvaluator({
       : 'text-amber-600 dark:text-amber-400';
 
   return (
-    <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+    <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
       {/* Sample Selector Strip */}
-      <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-[#0D131F]">
+      <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-[var(--bg-subtle)]">
         <div className="text-xs text-slate-600 dark:text-slate-300">
           Try a sample job or paste your own link below
         </div>
-        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md overflow-x-auto hide-scrollbar">
+        <div className="flex items-center gap-1 p-1 bg-white dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md overflow-x-auto hide-scrollbar">
           {EXAMPLES.map((ex, idx) => (
             <button
               key={ex.label}
@@ -368,7 +368,7 @@ export default function InteractiveEvaluator({
               onClick={() => applyExample(idx)}
               className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeExample === idx
-                  ? 'bg-emerald-600 text-white'
+                  ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-[#0B0F17]'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
@@ -384,7 +384,7 @@ export default function InteractiveEvaluator({
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Job Posting URL{' '}
-              <span className="text-slate-500 font-normal">(optional — auto-reads details)</span>
+              <span className="text-slate-600 dark:text-slate-400 font-normal">(optional — auto-reads details)</span>
             </label>
             <div className="relative">
               <Link2 className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -396,7 +396,7 @@ export default function InteractiveEvaluator({
                   setActiveExample(null);
                 }}
                 placeholder="https://company.com/careers/job-id"
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md pl-8 pr-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md pl-8 pr-3 py-2 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -413,7 +413,7 @@ export default function InteractiveEvaluator({
                   setTitle(e.target.value);
                   setActiveExample(null);
                 }}
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
             <div>
@@ -427,7 +427,7 @@ export default function InteractiveEvaluator({
                   setCompany(e.target.value);
                   setActiveExample(null);
                 }}
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -441,7 +441,7 @@ export default function InteractiveEvaluator({
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
             <div>
@@ -452,7 +452,7 @@ export default function InteractiveEvaluator({
                 type="text"
                 value={salary}
                 onChange={(e) => setSalary(e.target.value)}
-                className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -469,7 +469,7 @@ export default function InteractiveEvaluator({
                 setActiveExample(null);
               }}
               placeholder="Paste the job description here (or leave blank if using a public job URL above)..."
-              className="w-full bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
+              className="w-full bg-slate-50 dark:bg-[var(--bg-canvas)] border border-slate-200 dark:border-slate-800 rounded-md p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed focus:outline-none focus:border-emerald-500 resize-none"
             />
           </div>
 
@@ -501,7 +501,7 @@ export default function InteractiveEvaluator({
               type="button"
               onClick={() => runEvaluation()}
               disabled={evaluating}
-              className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium py-2 px-4 whitespace-nowrap shrink-0"
+              className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-500 dark:hover:bg-emerald-400 dark:text-[#0B0F17] text-xs font-medium py-2 px-4 whitespace-nowrap shrink-0"
             >
               {evaluating ? (
                 <>
@@ -519,7 +519,7 @@ export default function InteractiveEvaluator({
               variant="outline"
               onClick={saveToWorkspace}
               disabled={committing || committed}
-              className="bg-slate-50 dark:bg-[#0B0F17] border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-medium py-2 px-3.5 whitespace-nowrap shrink-0"
+              className="bg-slate-50 dark:bg-[var(--bg-canvas)] border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-medium py-2 px-3.5 whitespace-nowrap shrink-0"
             >
               {committed ? (
                 <>
@@ -536,7 +536,7 @@ export default function InteractiveEvaluator({
         </div>
 
         {/* Right: Calm Verdict & Outreach */}
-        <div className="lg:col-span-7 p-6 space-y-5 bg-slate-50/70 dark:bg-[#0E1422]">
+        <div className="lg:col-span-7 p-6 space-y-5 bg-slate-50/70 dark:bg-[var(--bg-subtle)]">
           {evaluating ? (
             <div className="py-6">
               <OperationProgress
@@ -573,38 +573,38 @@ export default function InteractiveEvaluator({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800/80">
                 <div>
                   <div className="text-xs text-slate-500 dark:text-slate-400">
-                    {verdictLabel} · <span className="font-mono text-[11px]">{result.engine_used}</span>
+                    {verdictLabel} · <span className="font-mono text-xs">{result.engine_used}</span>
                   </div>
                   <div className="flex items-baseline gap-2 mt-1">
                     <span className={`text-3xl font-mono font-bold tabular-nums ${scoreColor}`}>
                       {result.score}
                     </span>
-                    <span className="text-xs font-mono text-slate-500 tabular-nums">/ 100</span>
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">/ 100</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-2.5 shrink-0">
+                <div className="grid grid-cols-4 gap-3 border-l border-slate-200 dark:border-slate-800 pl-4 shrink-0">
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Role</div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">Role</div>
                     <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {result.subscores.role_match}/40
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Skills</div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">Skills</div>
                     <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {result.subscores.skill_match ?? result.subscores.experience_match}/30
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Level</div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">Level</div>
                     <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {result.subscores.seniority_match ?? Math.min(15, result.subscores.location_match)}
                       /15
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">Location</div>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">Location</div>
                     <div className="text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 tabular-nums">
                       {result.subscores.comp_geo_match ?? result.subscores.salary_match}/15
                     </div>
@@ -613,13 +613,13 @@ export default function InteractiveEvaluator({
               </div>
 
               {result.jd_clauses && (
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B0F17] p-3.5 space-y-2 text-xs">
+                <div className="border-b border-slate-200 dark:border-slate-800/80 pb-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                       <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                       Verified from job description
                     </span>
-                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                    <span className="text-xs font-mono text-slate-600 dark:text-slate-400">
                       {result.jd_clauses.jdReadStatus === 'full_jd'
                         ? 'Full JD'
                         : result.jd_clauses.jdReadStatus === 'partial_jd'
@@ -668,9 +668,9 @@ export default function InteractiveEvaluator({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div>
-              <h4 className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
+              <h3 className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">
                 Why it fits
-              </h4>
+              </h3>
               <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                 {result.match_reasons.map((r, i) => (
                   <li key={i} className="flex items-baseline gap-2">
@@ -685,9 +685,9 @@ export default function InteractiveEvaluator({
 
             <div className="space-y-2.5">
               <div>
-                <h4 className="text-xs font-medium text-amber-600 dark:text-amber-400 mb-1">
+                <h3 className="text-xs font-medium text-amber-600 dark:text-amber-400 mb-1">
                   Watch out for
-                </h4>
+                </h3>
                 <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
                   {result.gap}
                 </p>
@@ -712,7 +712,7 @@ export default function InteractiveEvaluator({
           {/* Ready-to-Send Outreach */}
           <div className="border-t border-slate-200 dark:border-slate-800/80 pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <div className="flex items-center gap-1 p-1 bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md w-fit">
+              <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800/70 rounded-md w-fit">
                 <button
                   type="button"
                   onClick={() => setOutreachMode('dm')}
@@ -765,7 +765,7 @@ export default function InteractiveEvaluator({
             </div>
 
             {outreachMode === 'dm' && (
-              <div className="bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-2.5 leading-relaxed">
+              <div className="bg-slate-100/75 dark:bg-slate-900/55 rounded-md p-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-2.5 leading-relaxed">
                 {result.outreach_tones && (
                   <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-slate-200 dark:border-slate-800">
                     {[
@@ -777,10 +777,10 @@ export default function InteractiveEvaluator({
                         key={t.id}
                         type="button"
                         onClick={() => setDmTone(t.id as typeof dmTone)}
-                        className={`px-2 py-0.5 text-[11px] font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                        className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                           dmTone === t.id
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                            ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-[#0B0F17]'
+                            : 'bg-slate-200/70 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
                         {t.label}
@@ -788,21 +788,21 @@ export default function InteractiveEvaluator({
                     ))}
                   </div>
                 )}
-                <div>
+                <div className="max-w-[74ch]">
                   {(result.outreach_tones && result.outreach_tones[dmTone]) || result.dm_draft}
                 </div>
               </div>
             )}
 
             {outreachMode === 'email' && (
-              <div className="bg-white dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 rounded-md p-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-2 leading-relaxed">
-                <div className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-1.5">
+              <div className="bg-slate-100/75 dark:bg-slate-900/55 rounded-md p-3.5 text-xs text-slate-700 dark:text-slate-200 space-y-2 leading-relaxed">
+                <div className="text-slate-600 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800 pb-1.5">
                   Subject:{' '}
                   <span className="text-slate-900 dark:text-slate-100 font-medium">
                     {result.cold_email_subject}
                   </span>
                 </div>
-                <pre className="whitespace-pre-wrap font-sans text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+                <pre className="whitespace-pre-wrap font-sans text-xs text-slate-700 dark:text-slate-300 leading-relaxed max-w-[74ch]">
                   {result.cold_email_body}
                 </pre>
               </div>

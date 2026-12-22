@@ -68,7 +68,7 @@ export default function OperationProgress({
       role="status"
       aria-live="polite"
       aria-busy="true"
-      className={`bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4 ${
+      className={`bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-6 space-y-4 ${
         mode === 'overlay' ? 'w-full max-w-md shadow-2xl' : 'w-full'
       }`}
     >
@@ -101,7 +101,7 @@ export default function OperationProgress({
       {/* Smooth compositor-only progress bar */}
       <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
         <div
-          className="h-full w-full origin-left bg-emerald-600 dark:bg-emerald-500 transition-transform duration-500 ease-out motion-reduce:transition-none"
+          className="h-full w-full origin-left bg-emerald-700 dark:bg-emerald-500 transition-transform duration-500 ease-out motion-reduce:transition-none"
           style={{ transform: `scaleX(${progressRatio})` }}
         />
       </div>
@@ -126,7 +126,7 @@ export default function OperationProgress({
                 ) : isActive ? (
                   <Loader2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400 animate-spin" />
                 ) : (
-                  <span className="text-[10px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                  <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                     {idx + 1}
                   </span>
                 )}

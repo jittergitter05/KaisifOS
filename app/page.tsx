@@ -43,9 +43,15 @@ export default async function Home() {
   const publicPortfolio = hasPortfolio ? profile.portfolio : '';
 
   return (
-    <div className="flex flex-col flex-1 w-full bg-slate-50 dark:bg-[#0B0F17] text-slate-900 dark:text-[#F8FAFC] font-sans">
+    <div className="flex flex-col flex-1 w-full bg-[var(--bg-canvas)] text-[var(--text-primary)] font-sans">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2.5 focus:rounded-md focus:bg-[var(--text-primary)] focus:text-[var(--bg-canvas)] focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Clean 3-Zone Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 lg:px-10 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B0F17]/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-6 px-6 lg:px-10 h-16 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[var(--bg-canvas)]/95 backdrop-blur-md">
         <div className="flex items-center gap-2 shrink-0 min-w-0">
           <Link
             href="/"
@@ -59,7 +65,7 @@ export default async function Home() {
                 ? 'Connected to a configured personal database & profile'
                 : 'Starter template defaults — fork and configure your own Neon DB & OpenRouter key'
             }
-            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium border whitespace-nowrap shrink-0 ${
+            className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border whitespace-nowrap shrink-0 ${
               isLiveInstance
                 ? 'border-emerald-200 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
                 : 'border-amber-200 dark:border-amber-800/80 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
@@ -105,18 +111,18 @@ export default async function Home() {
           <Link
             href="/admin/tracker"
             prefetch={false}
-            className="px-3.5 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md transition-colors whitespace-nowrap shrink-0"
+            className="px-3.5 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 dark:text-[#0B0F17] dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-md transition-colors whitespace-nowrap shrink-0"
           >
             Open Workspace
           </Link>
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-[1200px] mx-auto px-6 lg:px-10 py-10 lg:py-14 space-y-16">
+      <main id="main-content" className="flex-1 w-full max-w-[1200px] mx-auto px-6 lg:px-10 py-10 lg:py-14 space-y-16">
         {/* Hero */}
         <FadeIn>
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="lg:col-span-8 flex flex-col justify-between bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-8 lg:p-10">
+            <div className="lg:col-span-8 flex flex-col justify-between bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-8 lg:p-10">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
                   <span className="font-medium text-slate-900 dark:text-white">
@@ -139,7 +145,7 @@ export default async function Home() {
                   Track real company career pages. Apply to roles that actually fit.
                 </h1>
 
-                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[56ch]">
+                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[68ch]">
                   {brandName} watches official company career pages, checks each opening against
                   your resume and location preferences, and drafts proof-backed outreach so you
                   spend time only on high-fit roles.
@@ -150,14 +156,14 @@ export default async function Home() {
                 <div className="flex flex-wrap items-center gap-2.5">
                   <a
                     href="#checker"
-                    className="px-4 py-2 text-xs font-medium text-white bg-emerald-600 hover:bg-emerald-500 rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                    className="px-4 py-2 text-xs font-medium text-white bg-emerald-700 hover:bg-emerald-800 dark:text-[#0B0F17] dark:bg-emerald-500 dark:hover:bg-emerald-400 rounded-md inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
                   >
                     Try Job Match Checker <ArrowRight className="h-3.5 w-3.5" />
                   </a>
                   <Link
                     href="/admin/tracker"
                     prefetch={false}
-                    className="px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-[#0B0F17] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+                    className="px-4 py-2 text-xs font-medium text-slate-800 dark:text-slate-200 bg-slate-50 dark:bg-[var(--bg-canvas)] hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
                   >
                     Sign In to Workspace
                   </Link>
@@ -170,7 +176,7 @@ export default async function Home() {
             </div>
 
             {/* Clean Public Candidate Snapshot (No sensitive stats or broken controls) */}
-            <div className="lg:col-span-4 flex flex-col justify-between bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 lg:p-7">
+            <div className="lg:col-span-4 flex flex-col justify-between bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 lg:p-7">
               <div className="space-y-4">
                 <div className="pb-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
                   <h2 className="text-sm font-display font-semibold text-slate-900 dark:text-white">
@@ -270,7 +276,7 @@ export default async function Home() {
             {siteConfig.features.map((item) => (
               <div
                 key={item.step}
-                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-2.5"
+                className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl p-6 space-y-2.5"
               >
                 <div className="text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {item.step}
@@ -297,7 +303,7 @@ export default async function Home() {
             </p>
           </div>
 
-          <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="bg-white dark:bg-[var(--bg-card)] border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             {publicMetrics.length > 0 ? (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
                 {publicMetrics.map((metric: string, idx: number) => (
@@ -305,7 +311,7 @@ export default async function Home() {
                     <span className="font-mono text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
                       0{idx + 1}
                     </span>
-                    <span className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                    <span className="text-slate-800 dark:text-slate-200 leading-relaxed max-w-[74ch]">
                       {metric}
                     </span>
                   </div>
@@ -329,7 +335,7 @@ export default async function Home() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 dark:border-slate-800 py-5 px-6 lg:px-10 mt-auto bg-white dark:bg-[#0B0F17]">
+      <footer className="border-t border-slate-200 dark:border-slate-800 py-5 px-6 lg:px-10 mt-auto bg-white dark:bg-[var(--bg-canvas)]">
         <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
           <p className="text-slate-700 dark:text-slate-300">
             Built by {siteConfig.author}
